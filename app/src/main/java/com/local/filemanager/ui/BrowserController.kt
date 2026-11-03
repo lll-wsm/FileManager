@@ -26,6 +26,8 @@ import com.local.filemanager.fs.ZipArchive
 import com.local.filemanager.ui.archive.ArchiveActivity
 import com.local.filemanager.ui.viewer.ViewerActivity
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -159,8 +161,21 @@ class BrowserController(
 
     private fun navigateTo(path: String, focusPosition: Int = 0) {
         currentPath = path
-        titleView.text = displayName(path)
-        pathView.text = breadcrumb(path)
+        val root = roots.firstOrNull { path == it.path || path.startsWith("${it.path}/") }
+        if (root != null && path == root.path) {
+            titleView.text = root.label
+            pathView.text = ""
+            pathView.visibility = View.GONE
+        } else if (root != null) {
+            titleView.text = root.label
+            val sub = path.removePrefix(root.path).trim('/')
+            pathView.text = "›  " + sub.replace("/", "  ›  ")
+            pathView.visibility = View.VISIBLE
+        } else {
+            titleView.text = displayName(path)
+            pathView.text = path
+            pathView.visibility = View.VISIBLE
+        }
 
         val loaded = provider.list(path)
         val items = buildItems(loaded)
@@ -184,15 +199,6 @@ class BrowserController(
         return path.substringAfterLast('/').ifEmpty { path }
     }
 
-    private fun breadcrumb(path: String): String {
-        val root = roots.firstOrNull { path == it.path || path.startsWith("${it.path}/") }
-            ?: return path
-        // 根目录时标题已经是存储名，副标题换成真实路径，避免重复
-        if (path == root.path) return path
-        val rest = path.removePrefix(root.path).trim('/')
-        return if (rest.isEmpty()) root.label else root.label + " / " + rest.replace("/", " / ")
-    }
-
     private fun buildItems(loaded: List<FsEntry>?): List<FileItem> {
         val items = ArrayList<FileItem>(loaded?.size?.plus(1) ?: 1)
         val up = upPath()
@@ -201,10 +207,15 @@ class BrowserController(
         }
         loaded?.forEach { entry ->
             if (!showHidden && entry.name.startsWith(".")) return@forEach
+            val sub = if (entry.isDirectory) {
+                formatDate(entry.lastModified).take(10)
+            } else {
+                formatSize(entry.size)
+            }
             items.add(
                 FileItem(
                     title = entry.name,
-                    subtitle = if (entry.isDirectory) "" else formatSize(entry.size),
+                    subtitle = sub,
                     isDirectory = entry.isDirectory,
                     path = entry.path,
                     kind = if (entry.isDirectory) FileKind.UNSUPPORTED
@@ -542,7 +553,16 @@ class BrowserController(
         roots.forEachIndexed { index, root ->
             val chip = LayoutInflater.from(context)
                 .inflate(R.layout.item_chip, chipsRow, false) as TextView
-            chip.text = root.label
+            val disk = File(root.path)
+            val total = disk.totalSpace
+            val free = disk.usableSpace
+            val label = if (total > 0L) {
+                val used = (total - free).coerceAtLeast(0L)
+                "${root.label} (${formatSize(used)} / ${formatSize(total)})"
+            } else {
+                root.label
+            }
+            chip.text = label
             chip.setOnClickListener { navigateTo(root.path) }
             chip.applyFocusScale(1.08f)
             chip.nextFocusUpId = R.id.action_view
@@ -591,6 +611,11 @@ class BrowserController(
         return String.format(Locale.US, "%.1f %s", value, units[index])
     }
 
+    private fun formatDate(millis: Long): String {
+        if (millis <= 0L) return ""
+        return dateFormat.get()?.format(Date(millis)) ?: ""
+    }
+
     private companion object {
         const val PREFS = "filemanager"
         const val KEY_SHOW_HIDDEN = "show_hidden"
@@ -598,5 +623,9 @@ class BrowserController(
         const val KEY_VIEW_MODE = "view_mode"
         const val DEFAULT_COLUMNS = 5
         const val DIALOG_THEME = android.R.style.Theme_Material_Dialog_Alert
+
+        val dateFormat = ThreadLocal.withInitial {
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+        }
     }
 }

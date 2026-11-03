@@ -10,7 +10,7 @@
     android:paddingEnd="40dp"
     android:paddingBottom="16dp">
 
-    <!-- 第一行：左侧标题与副标题路径，右侧操作按钮 -->
+    <!-- 第一行：左侧胶囊面包屑导航，右侧操作胶囊按钮组 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -20,31 +20,35 @@
         android:orientation="horizontal">
 
         <LinearLayout
+            android:id="@+id/breadcrumb_pill"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="38dp"
             android:layout_weight="1"
-            android:orientation="vertical">
+            android:layout_marginEnd="20dp"
+            android:background="@drawable/bg_breadcrumb_pill"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp">
 
             <TextView
                 android:id="@+id/folder_title"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="@string/app_name"
                 android:textColor="@color/text_primary"
-                android:textSize="20sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/path"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginStart="8dp"
                 android:ellipsize="middle"
                 android:maxLines="1"
                 android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -59,6 +63,9 @@
             <TextView
                 android:id="@+id/action_view"
                 style="@style/Widget.Chip"
+                android:drawableStart="@drawable/ic_action_view"
+                android:drawablePadding="6dp"
+                android:gravity="center_vertical"
                 android:nextFocusDown="@+id/file_grid"
                 android:nextFocusLeft="@+id/chips"
                 android:text="@string/action_view" />
@@ -66,18 +73,27 @@
             <TextView
                 android:id="@+id/action_new_folder"
                 style="@style/Widget.Chip"
+                android:drawableStart="@drawable/ic_action_new_folder"
+                android:drawablePadding="6dp"
+                android:gravity="center_vertical"
                 android:nextFocusDown="@+id/file_grid"
                 android:text="@string/action_new_folder" />
 
             <TextView
                 android:id="@+id/action_paste"
                 style="@style/Widget.Chip"
+                android:drawableStart="@drawable/ic_action_paste"
+                android:drawablePadding="6dp"
+                android:gravity="center_vertical"
                 android:nextFocusDown="@+id/file_grid"
                 android:text="@string/action_paste" />
 
             <TextView
                 android:id="@+id/action_select"
                 style="@style/Widget.Chip"
+                android:drawableStart="@drawable/ic_action_select"
+                android:drawablePadding="6dp"
+                android:gravity="center_vertical"
                 android:nextFocusDown="@+id/file_grid"
                 android:text="@string/action_select" />
         </LinearLayout>
@@ -132,7 +148,7 @@
         android:id="@+id/chips_scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="10dp"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:nextFocusRight="@+id/action_view"

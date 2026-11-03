@@ -79,6 +79,9 @@ class FileAdapter(
         private val subtitle: TextView = view.findViewById(R.id.subtitle)
         private val check: ImageView = view.findViewById(R.id.check)
         private val dateView: TextView? = view.findViewById(R.id.date)
+        private val thumbFrame: View? = view.findViewById(R.id.thumb_frame)
+        private val thumbImage: ImageView? = view.findViewById(R.id.thumb_image)
+        private val badge: TextView? = view.findViewById(R.id.badge)
 
         init {
             itemView.setOnFocusChangeListener { v, hasFocus ->
@@ -121,11 +124,34 @@ class FileAdapter(
             itemView.setBackgroundResource(bgRes)
 
             val path = item.path
-            if (path != null && (item.kind == FileKind.IMAGE || item.kind == FileKind.VIDEO)) {
-                ThumbnailLoader.load(icon, path, item.kind)
+            val isMedia = path != null && (item.kind == FileKind.IMAGE || item.kind == FileKind.VIDEO)
+
+            if (!isList && thumbFrame != null && thumbImage != null) {
+                if (isMedia) {
+                    thumbFrame.visibility = View.VISIBLE
+                    icon.visibility = View.GONE
+                    badge?.visibility = View.VISIBLE
+                    badge?.text = if (item.kind == FileKind.VIDEO) "视频" else "图片"
+                    ThumbnailLoader.clear(icon)
+                    ThumbnailLoader.load(thumbImage, path!!, item.kind)
+                } else {
+                    thumbFrame.visibility = View.GONE
+                    icon.visibility = View.VISIBLE
+                    badge?.visibility = View.GONE
+                    ThumbnailLoader.clear(thumbImage)
+                    ThumbnailLoader.clear(icon)
+                    icon.setImageResource(iconFor(item))
+                }
             } else {
-                ThumbnailLoader.clear(icon)
-                icon.setImageResource(iconFor(item))
+                thumbFrame?.visibility = View.GONE
+                icon.visibility = View.VISIBLE
+                badge?.visibility = View.GONE
+                if (isMedia) {
+                    ThumbnailLoader.load(icon, path!!, item.kind)
+                } else {
+                    ThumbnailLoader.clear(icon)
+                    icon.setImageResource(iconFor(item))
+                }
             }
 
             itemView.setOnClickListener { onClick(item) }
@@ -151,6 +177,7 @@ class FileAdapter(
 
 /** 目录用文件夹图标，文件按类型区分。 */
 private fun iconFor(item: FileItem): Int = when {
+    item.path == null -> R.drawable.ic_parent_dir
     item.isDirectory -> R.drawable.ic_folder
     else -> when (item.kind) {
         FileKind.IMAGE -> R.drawable.ic_image
