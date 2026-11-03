@@ -100,7 +100,26 @@ class BrowserController(
 
         buildChips()
         updateActions()
+
+        listOf(
+            viewAction, newFolderAction, pasteAction, selectAction,
+            selCopy, selCut, selDelete, selCancel
+        ).forEach { it.applyFocusScale(1.08f) }
+
         navigateTo(currentPath)
+    }
+
+    private fun View.applyFocusScale(scale: Float = 1.08f) {
+        setOnFocusChangeListener { v, hasFocus ->
+            val s = if (hasFocus) scale else 1.0f
+            val z = if (hasFocus) 4f else 0f
+            v.animate()
+                .scaleX(s)
+                .scaleY(s)
+                .translationZ(z)
+                .setDuration(120)
+                .start()
+        }
     }
 
     private fun updateLayoutManager() {
@@ -347,6 +366,7 @@ class BrowserController(
                     isGrid && which == 4 -> setColumns(6)
                 }
                 navigateTo(currentPath)
+                viewAction.post { viewAction.requestFocus() }
             }
             .show()
     }
@@ -519,11 +539,16 @@ class BrowserController(
     private fun buildChips() {
         chipsRow.removeAllViews()
         chipViews.clear()
-        roots.forEach { root ->
+        roots.forEachIndexed { index, root ->
             val chip = LayoutInflater.from(context)
                 .inflate(R.layout.item_chip, chipsRow, false) as TextView
             chip.text = root.label
             chip.setOnClickListener { navigateTo(root.path) }
+            chip.applyFocusScale(1.08f)
+            chip.nextFocusUpId = R.id.action_view
+            if (index == roots.size - 1) {
+                chip.nextFocusRightId = R.id.action_view
+            }
             chipsRow.addView(chip)
             chipViews[root.path] = chip
         }

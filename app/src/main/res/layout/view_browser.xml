@@ -59,21 +59,26 @@
             <TextView
                 android:id="@+id/action_view"
                 style="@style/Widget.Chip"
+                android:nextFocusDown="@+id/file_grid"
+                android:nextFocusLeft="@+id/chips"
                 android:text="@string/action_view" />
 
             <TextView
                 android:id="@+id/action_new_folder"
                 style="@style/Widget.Chip"
+                android:nextFocusDown="@+id/file_grid"
                 android:text="@string/action_new_folder" />
 
             <TextView
                 android:id="@+id/action_paste"
                 style="@style/Widget.Chip"
+                android:nextFocusDown="@+id/file_grid"
                 android:text="@string/action_paste" />
 
             <TextView
                 android:id="@+id/action_select"
                 style="@style/Widget.Chip"
+                android:nextFocusDown="@+id/file_grid"
                 android:text="@string/action_select" />
         </LinearLayout>
 
@@ -98,32 +103,40 @@
             <TextView
                 android:id="@+id/action_sel_copy"
                 style="@style/Widget.Chip"
+                android:nextFocusDown="@+id/file_grid"
+                android:nextFocusLeft="@+id/chips"
                 android:text="@string/menu_copy" />
 
             <TextView
                 android:id="@+id/action_sel_cut"
                 style="@style/Widget.Chip"
+                android:nextFocusDown="@+id/file_grid"
                 android:text="@string/menu_cut" />
 
             <TextView
                 android:id="@+id/action_sel_delete"
                 style="@style/Widget.Chip"
+                android:nextFocusDown="@+id/file_grid"
                 android:text="@string/menu_delete" />
 
             <TextView
                 android:id="@+id/action_sel_cancel"
                 style="@style/Widget.Chip"
+                android:nextFocusDown="@+id/file_grid"
                 android:text="@string/dialog_cancel" />
         </LinearLayout>
     </LinearLayout>
 
     <!-- 第二行：存储设备切换标签 -->
     <HorizontalScrollView
+        android:id="@+id/chips_scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:clipChildren="false"
         android:clipToPadding="false"
+        android:nextFocusRight="@+id/action_view"
+        android:nextFocusUp="@+id/action_view"
         android:scrollbars="none">
 
         <LinearLayout
