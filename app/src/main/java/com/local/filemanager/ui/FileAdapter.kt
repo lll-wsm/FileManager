@@ -8,8 +8,16 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.local.filemanager.R
 import com.local.filemanager.fs.FileKind
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/** 网格里的一格。path 为 null 表示「上一级」。 */
+enum class ViewMode {
+    GRID,
+    LIST
+}
+
+/** 网格或列表里的一格。path 为 null 表示「上一级」。 */
 data class FileItem(
     val title: String,
     val subtitle: String,
@@ -24,6 +32,8 @@ class FileAdapter(
     private val onClick: (FileItem) -> Unit,
     private val onLongClick: (FileItem) -> Unit
 ) : RecyclerView.Adapter<FileAdapter.Holder>() {
+
+    var viewMode: ViewMode = ViewMode.GRID
 
     private val items = ArrayList<FileItem>()
 
@@ -42,21 +52,53 @@ class FileAdapter(
 
     override fun getItemCount(): Int = items.size
 
+    override fun getItemViewType(position: Int): Int = viewMode.ordinal
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-        val view = LayoutInflater.from(parent.context)
-            .inflate(R.layout.item_file, parent, false)
-        return Holder(view)
+        val layoutRes = if (viewType == ViewMode.LIST.ordinal) {
+            R.layout.item_file_list
+        } else {
+            R.layout.item_file
+        }
+        val view = LayoutInflater.from(parent.context).inflate(layoutRes, parent, false)
+        return Holder(view, isList = viewType == ViewMode.LIST.ordinal)
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
         holder.bind(items[position], onClick, onLongClick)
     }
 
-    class Holder(view: View) : RecyclerView.ViewHolder(view) {
+    override fun onViewRecycled(holder: Holder) {
+        super.onViewRecycled(holder)
+        holder.resetFocusEffect()
+    }
+
+    class Holder(view: View, private val isList: Boolean) : RecyclerView.ViewHolder(view) {
         private val icon: ImageView = view.findViewById(R.id.icon)
         private val name: TextView = view.findViewById(R.id.name)
         private val subtitle: TextView = view.findViewById(R.id.subtitle)
         private val check: ImageView = view.findViewById(R.id.check)
+        private val dateView: TextView? = view.findViewById(R.id.date)
+
+        init {
+            itemView.setOnFocusChangeListener { v, hasFocus ->
+                val targetScale = if (hasFocus) (if (isList) 1.02f else 1.06f) else 1.0f
+                val targetZ = if (hasFocus) 8f else 0f
+                v.animate()
+                    .scaleX(targetScale)
+                    .scaleY(targetScale)
+                    .translationZ(targetZ)
+                    .setDuration(120)
+                    .start()
+            }
+        }
+
+        fun resetFocusEffect() {
+            itemView.animate().cancel()
+            itemView.scaleX = 1f
+            itemView.scaleY = 1f
+            itemView.translationZ = 0f
+        }
 
         fun bind(
             item: FileItem,
@@ -66,10 +108,17 @@ class FileAdapter(
             name.text = item.title
             subtitle.text = item.subtitle
             subtitle.visibility = if (item.subtitle.isEmpty()) View.GONE else View.VISIBLE
+            dateView?.let { dv ->
+                dv.text = formatDate(item.lastModified)
+                dv.visibility = if (item.lastModified > 0L) View.VISIBLE else View.GONE
+            }
             check.visibility = if (item.selected) View.VISIBLE else View.GONE
-            itemView.setBackgroundResource(
-                if (item.selected) R.drawable.bg_tile_selected else R.drawable.bg_tile
-            )
+
+            val bgRes = when {
+                isList -> if (item.selected) R.drawable.bg_tile_list_selected else R.drawable.bg_tile_list
+                else -> if (item.selected) R.drawable.bg_tile_selected else R.drawable.bg_tile
+            }
+            itemView.setBackgroundResource(bgRes)
 
             val path = item.path
             if (path != null && (item.kind == FileKind.IMAGE || item.kind == FileKind.VIDEO)) {
@@ -85,6 +134,17 @@ class FileAdapter(
                 if (item.path != null) onLongClick(item)
                 true
             }
+        }
+    }
+
+    companion object {
+        private val dateFormat = ThreadLocal.withInitial {
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+        }
+
+        private fun formatDate(millis: Long): String {
+            if (millis <= 0L) return ""
+            return dateFormat.get()?.format(Date(millis)) ?: ""
         }
     }
 }
