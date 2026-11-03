@@ -67,4 +67,11 @@ class LocalFsProviderTest {
     fun `missing directory returns null instead of throwing`() {
         assertNull(provider.list("/definitely/not/here"))
     }
+
+    @Test
+    fun `entries report lastModified timestamp`() {
+        val entries = provider.list(root.absolutePath)!!
+        val file = entries.first { it.name == "beta.txt" }
+        assertTrue(file.lastModified > 0L)
+    }
 }

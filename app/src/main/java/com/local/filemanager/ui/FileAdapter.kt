@@ -16,7 +16,8 @@ data class FileItem(
     val isDirectory: Boolean,
     val path: String?,
     val kind: FileKind = FileKind.UNSUPPORTED,
-    val selected: Boolean = false
+    val selected: Boolean = false,
+    val lastModified: Long = 0L
 )
 
 class FileAdapter(

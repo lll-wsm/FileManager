@@ -177,7 +177,8 @@ class BrowserController(
                     path = entry.path,
                     kind = if (entry.isDirectory) FileKind.UNSUPPORTED
                     else FileTypes.kindOf(entry.name),
-                    selected = selectedPaths.contains(entry.path)
+                    selected = selectedPaths.contains(entry.path),
+                    lastModified = entry.lastModified
                 )
             )
         }
