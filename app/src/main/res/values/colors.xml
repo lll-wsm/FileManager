@@ -6,8 +6,10 @@
     <color name="tile_idle">#FF11161D</color>
     <color name="tile_focus">#FF1B3355</color>
     <color name="tile_stroke">#FF4C9AFF</color>
+    <color name="tile_stroke_idle">#1AFFFFFF</color>
     <color name="chip_idle">#FF161C24</color>
     <color name="chip_focus">#FF22303F</color>
     <color name="chip_selected">#FF4C9AFF</color>
     <color name="chip_selected_text">#FF08121F</color>
+    <color name="thumb_bg">#FF0D1219</color>
 </resources>

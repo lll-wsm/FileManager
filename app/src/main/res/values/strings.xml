@@ -19,6 +19,8 @@
     <string name="view_hidden_on">隐藏点文件：开</string>
     <string name="view_hidden_off">隐藏点文件：关</string>
     <string name="view_columns">网格列数：%1$d</string>
+    <string name="view_mode_to_list">切换为详细列表</string>
+    <string name="view_mode_to_grid">切换为网格视图</string>
     <string name="audio_hint">确认键 播放/暂停　·　左右键 快退/快进</string>
     <string name="action_hidden_on">显示隐藏项</string>
     <string name="action_hidden_off">隐藏点文件</string>
