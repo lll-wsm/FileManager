@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.local.filemanager.R
 import com.local.filemanager.fs.FileKind
@@ -68,6 +69,9 @@ class BrowserController(
     private var currentPath: String = roots.firstOrNull()?.path ?: "/"
     private var showHidden: Boolean = prefs.getBoolean(KEY_SHOW_HIDDEN, false)
     private var spanCount: Int = prefs.getInt(KEY_COLUMNS, DEFAULT_COLUMNS)
+    private var viewMode: ViewMode = runCatching {
+        ViewMode.valueOf(prefs.getString(KEY_VIEW_MODE, ViewMode.GRID.name) ?: ViewMode.GRID.name)
+    }.getOrDefault(ViewMode.GRID)
 
     private var clipboardPaths: List<String> = emptyList()
     private var clipboardCut: Boolean = false
@@ -79,7 +83,7 @@ class BrowserController(
     fun view(): View = rootView
 
     fun attach() {
-        grid.layoutManager = GridLayoutManager(context, spanCount)
+        updateLayoutManager()
         grid.adapter = adapter
         grid.itemAnimator = null
         grid.setHasFixedSize(true)
@@ -99,6 +103,15 @@ class BrowserController(
         navigateTo(currentPath)
     }
 
+    private fun updateLayoutManager() {
+        adapter.viewMode = viewMode
+        grid.layoutManager = if (viewMode == ViewMode.LIST) {
+            LinearLayoutManager(context)
+        } else {
+            GridLayoutManager(context, spanCount)
+        }
+    }
+
     fun release() {
         worker.shutdownNow()
     }
@@ -106,7 +119,7 @@ class BrowserController(
     /** 重新读取当前目录，用于从查看器或解压返回后刷新列表。 */
     fun refresh() {
         if (selectionMode) return
-        val manager = grid.layoutManager as? GridLayoutManager
+        val manager = grid.layoutManager as? LinearLayoutManager
         val position = manager?.findFirstVisibleItemPosition() ?: 0
         navigateTo(currentPath, focusPosition = position)
     }
@@ -296,25 +309,42 @@ class BrowserController(
     // ---- 视图选项 ----
 
     private fun showViewOptions() {
-        val labels = arrayOf(
-            context.getString(
-                if (showHidden) R.string.view_hidden_on else R.string.view_hidden_off
-            ),
-            context.getString(R.string.view_columns, 4),
-            context.getString(R.string.view_columns, 5),
-            context.getString(R.string.view_columns, 6)
-        )
+        val isGrid = viewMode == ViewMode.GRID
+        val labels = if (isGrid) {
+            arrayOf(
+                context.getString(
+                    if (showHidden) R.string.view_hidden_on else R.string.view_hidden_off
+                ),
+                context.getString(R.string.view_mode_to_list),
+                context.getString(R.string.view_columns, 4),
+                context.getString(R.string.view_columns, 5),
+                context.getString(R.string.view_columns, 6)
+            )
+        } else {
+            arrayOf(
+                context.getString(
+                    if (showHidden) R.string.view_hidden_on else R.string.view_hidden_off
+                ),
+                context.getString(R.string.view_mode_to_grid)
+            )
+        }
+
         AlertDialog.Builder(context, DIALOG_THEME)
             .setTitle(R.string.action_view)
             .setItems(labels) { _, which ->
-                when (which) {
-                    0 -> {
+                when {
+                    which == 0 -> {
                         showHidden = !showHidden
                         prefs.edit().putBoolean(KEY_SHOW_HIDDEN, showHidden).apply()
                     }
-                    1 -> setColumns(4)
-                    2 -> setColumns(5)
-                    3 -> setColumns(6)
+                    which == 1 -> {
+                        viewMode = if (isGrid) ViewMode.LIST else ViewMode.GRID
+                        prefs.edit().putString(KEY_VIEW_MODE, viewMode.name).apply()
+                        updateLayoutManager()
+                    }
+                    isGrid && which == 2 -> setColumns(4)
+                    isGrid && which == 3 -> setColumns(5)
+                    isGrid && which == 4 -> setColumns(6)
                 }
                 navigateTo(currentPath)
             }
@@ -324,7 +354,9 @@ class BrowserController(
     private fun setColumns(count: Int) {
         spanCount = count
         prefs.edit().putInt(KEY_COLUMNS, count).apply()
-        grid.layoutManager = GridLayoutManager(context, count)
+        if (viewMode == ViewMode.GRID) {
+            grid.layoutManager = GridLayoutManager(context, count)
+        }
     }
 
     // ---- 文件操作 ----
@@ -538,6 +570,7 @@ class BrowserController(
         const val PREFS = "filemanager"
         const val KEY_SHOW_HIDDEN = "show_hidden"
         const val KEY_COLUMNS = "columns"
+        const val KEY_VIEW_MODE = "view_mode"
         const val DEFAULT_COLUMNS = 5
         const val DIALOG_THEME = android.R.style.Theme_Material_Dialog_Alert
     }
