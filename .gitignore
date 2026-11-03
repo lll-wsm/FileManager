@@ -2,6 +2,7 @@
 .gradle/
 .idea/
 .kotlin/
+.superpowers/
 build/
 captures/
 local.properties
