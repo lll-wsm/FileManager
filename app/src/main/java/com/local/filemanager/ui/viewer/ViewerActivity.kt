@@ -10,11 +10,14 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.local.filemanager.R
@@ -32,6 +35,7 @@ import java.nio.charset.CodingErrorAction
 class ViewerActivity : ComponentActivity() {
 
     private var player: ExoPlayer? = null
+    private var progress: ProgressBar? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,6 +53,8 @@ class ViewerActivity : ComponentActivity() {
         }
 
         setContentView(R.layout.activity_viewer)
+        progress = findViewById(R.id.viewer_progress)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         findViewById<TextView>(R.id.file_name).text = file.name
 
         when (FileTypes.kindOf(file.name)) {
@@ -82,6 +88,7 @@ class ViewerActivity : ComponentActivity() {
             runOnUiThread {
                 if (bitmap != null) {
                     view.setImageBitmap(bitmap)
+                    progress?.visibility = View.GONE
                 } else {
                     toast(R.string.load_failed)
                     finish()
@@ -96,7 +103,10 @@ class ViewerActivity : ComponentActivity() {
         container.visibility = View.VISIBLE
         Thread {
             val text = readText(file)
-            runOnUiThread { textView.text = text }
+            runOnUiThread {
+                textView.text = text
+                progress?.visibility = View.GONE
+            }
         }.start()
     }
 
@@ -114,10 +124,25 @@ class ViewerActivity : ComponentActivity() {
     }
 
     private fun startPlayback(file: File, attach: (ExoPlayer) -> Unit = {}) {
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
         val exo = ExoPlayer.Builder(this).build()
         player = exo
+        exo.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                progress?.visibility = View.GONE
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    progress?.visibility = View.GONE
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                progress?.visibility = View.GONE
+                toast(R.string.load_failed)
+                finish()
+            }
+        })
         attach(exo)
         exo.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
         exo.prepare()

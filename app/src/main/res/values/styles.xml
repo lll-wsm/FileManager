@@ -15,4 +15,78 @@
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:textSize">13sp</item>
     </style>
+
+    <!-- macOS Finder 风格控件 -->
+    <style name="Widget.FmSidebarItem" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">29dp</item>
+        <item name="android:background">@drawable/bg_fm_sidebar_item</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:paddingStart">7dp</item>
+        <item name="android:paddingEnd">7dp</item>
+    </style>
+
+    <style name="Widget.FmToolbarIcon" parent="">
+        <item name="android:layout_width">28dp</item>
+        <item name="android:layout_height">28dp</item>
+        <item name="android:background">@drawable/bg_fm_toolbar_button</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:padding">6dp</item>
+        <item name="android:scaleType">fitCenter</item>
+    </style>
+
+    <style name="Widget.FmViewIcon" parent="">
+        <item name="android:layout_width">26dp</item>
+        <item name="android:layout_height">23dp</item>
+        <item name="android:background">@drawable/bg_fm_view_button</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:padding">5dp</item>
+        <item name="android:scaleType">fitCenter</item>
+    </style>
+
+    <style name="Widget.FmChip" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">28dp</item>
+        <item name="android:layout_marginEnd">6dp</item>
+        <item name="android:background">@drawable/bg_fm_chip</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:drawablePadding">4dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">10dp</item>
+        <item name="android:textColor">@color/fm_text</item>
+        <item name="android:textSize">11.5sp</item>
+    </style>
+
+    <style name="Widget.FmChipPrimary" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">28dp</item>
+        <item name="android:layout_marginEnd">6dp</item>
+        <item name="android:background">@drawable/bg_fm_chip_primary</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:textColor">#FFFFFFFF</item>
+        <item name="android:textSize">11.5sp</item>
+    </style>
+
+    <style name="Widget.FmSidebarSection" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingStart">7dp</item>
+        <item name="android:paddingTop">13dp</item>
+        <item name="android:paddingEnd">7dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:textColor">@color/fm_text_tertiary</item>
+        <item name="android:textSize">10.5sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
 </resources>

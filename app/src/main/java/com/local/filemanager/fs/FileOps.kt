@@ -48,15 +48,17 @@ object FileOps {
     }
 
     fun validateName(name: String) {
-        if (name.isBlank() || name == "." || name == ".." || name.contains('/')) {
+        if (name.isBlank() || name == "." || name == ".." ||
+            name.contains('/') || name.indexOf('\u0000') >= 0
+        ) {
             throw IOException("名称不合法")
         }
     }
 
     private fun ensureNotIntoItself(src: File, destDir: File) {
         if (!src.isDirectory) return
-        val srcPath = src.absolutePath
-        val destPath = destDir.absolutePath
+        val srcPath = src.canonicalPath
+        val destPath = destDir.canonicalPath
         if (destPath == srcPath || destPath.startsWith("$srcPath${File.separator}")) {
             throw IOException("不能粘贴到自身或子文件夹")
         }
@@ -82,7 +84,8 @@ object FileOps {
             if (!target.mkdirs() && !target.isDirectory) {
                 throw IOException("无法创建 ${target.name}")
             }
-            src.listFiles()?.forEach { child -> copyInto(child, File(target, child.name)) }
+            val children = src.listFiles() ?: throw IOException("无法读取 ${src.name}")
+            children.forEach { child -> copyInto(child, File(target, child.name)) }
         } else {
             src.inputStream().use { input ->
                 target.outputStream().use { output -> input.copyTo(output, DEFAULT_BUFFER) }

@@ -4,4 +4,9 @@
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:colorBackground">@android:color/black</item>
     </style>
+
+    <style name="Theme.FileManager.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/fm_bg</item>
+        <item name="android:colorBackground">@color/fm_bg</item>
+    </style>
 </resources>

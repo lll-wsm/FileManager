@@ -1,17 +1,15 @@
 package com.local.filemanager.ui
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
-import android.text.InputType
+import android.graphics.Typeface
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
-import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -22,18 +20,22 @@ import com.local.filemanager.fs.FileTypes
 import com.local.filemanager.fs.FsEntry
 import com.local.filemanager.fs.LocalFsProvider
 import com.local.filemanager.fs.Storages
+import com.local.filemanager.fs.StorageRoot
 import com.local.filemanager.fs.ZipArchive
 import com.local.filemanager.ui.archive.ArchiveActivity
 import com.local.filemanager.ui.viewer.ViewerActivity
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.Executors
 
+private enum class SortMode { NAME_ASC, NAME_DESC, SIZE_DESC, DATE_DESC }
+
 class BrowserController(
     private val activity: Activity,
-    parent: ViewGroup
+    parent: ViewGroup,
+    private val onShare: () -> Unit = {},
+    private val onStorageAnalysis: (String) -> Unit = {}
 ) {
 
     private val context: Context = activity
@@ -43,37 +45,58 @@ class BrowserController(
     private val rootPaths = roots.map { it.path }.toSet()
     private val adapter = FileAdapter(::onItemClick, ::onItemLongClick)
     private val worker = Executors.newSingleThreadExecutor()
+    /** 目录列举专用线程：慢速外部存储（NTFS U 盘）上 listFiles 可能阻塞数秒。 */
+    private val loadWorker = Executors.newCachedThreadPool()
+    private var loadToken = 0
+    private var loading = false
 
     private val rootView: View =
         LayoutInflater.from(context).inflate(R.layout.view_browser, parent, false)
 
+    private val sidebarList: LinearLayout = rootView.findViewById(R.id.sidebar_items)
+    private val storageBar: StorageBarView = rootView.findViewById(R.id.storage_bar)
+    private val storageUsage: TextView = rootView.findViewById(R.id.storage_usage)
+    private val storageFooter: View = rootView.findViewById(R.id.storage_footer)
     private val titleView: TextView = rootView.findViewById(R.id.folder_title)
-    private val pathView: TextView = rootView.findViewById(R.id.path)
-    private val emptyView: TextView = rootView.findViewById(R.id.empty)
-    private val chipsRow: LinearLayout = rootView.findViewById(R.id.chips)
-    private val grid: RecyclerView = rootView.findViewById(R.id.file_grid)
-
     private val normalActions: View = rootView.findViewById(R.id.normal_actions)
     private val selectionActions: View = rootView.findViewById(R.id.selection_actions)
     private val selectionCount: TextView = rootView.findViewById(R.id.selection_count)
-
-    private val viewAction: TextView = rootView.findViewById(R.id.action_view)
-    private val newFolderAction: TextView = rootView.findViewById(R.id.action_new_folder)
-    private val pasteAction: TextView = rootView.findViewById(R.id.action_paste)
-    private val selectAction: TextView = rootView.findViewById(R.id.action_select)
-
+    private val backAction: ImageView = rootView.findViewById(R.id.action_back)
+    private val forwardAction: ImageView = rootView.findViewById(R.id.action_forward)
+    private val gridAction: ImageView = rootView.findViewById(R.id.action_grid)
+    private val listAction: ImageView = rootView.findViewById(R.id.action_list)
+    private val sortAction: ImageView = rootView.findViewById(R.id.action_sort)
+    private val newFolderAction: ImageView = rootView.findViewById(R.id.action_new_folder)
+    private val pasteAction: ImageView = rootView.findViewById(R.id.action_paste)
+    private val selectAction: ImageView = rootView.findViewById(R.id.action_select)
+    private val shareAction: ImageView = rootView.findViewById(R.id.action_share)
+    private val moreAction: ImageView = rootView.findViewById(R.id.action_more)
     private val selCopy: TextView = rootView.findViewById(R.id.action_sel_copy)
     private val selCut: TextView = rootView.findViewById(R.id.action_sel_cut)
     private val selDelete: TextView = rootView.findViewById(R.id.action_sel_delete)
     private val selCancel: TextView = rootView.findViewById(R.id.action_sel_cancel)
+    private val listHeader: View = rootView.findViewById(R.id.list_header)
+    private val emptyBox: View = rootView.findViewById(R.id.empty)
+    private val emptyText: TextView = rootView.findViewById(R.id.empty_text)
+    private val loadingRing: View = rootView.findViewById(R.id.loading_ring)
+    private val grid: RecyclerView = rootView.findViewById(R.id.file_grid)
+    private val pathbar: LinearLayout = rootView.findViewById(R.id.pathbar)
 
-    private val chipViews = HashMap<String, TextView>()
+    private val quickLinkViews = HashMap<String, View>()
+    private val storageViews = HashMap<String, View>()
+
     private var currentPath: String = roots.firstOrNull()?.path ?: "/"
     private var showHidden: Boolean = prefs.getBoolean(KEY_SHOW_HIDDEN, false)
     private var spanCount: Int = prefs.getInt(KEY_COLUMNS, DEFAULT_COLUMNS)
     private var viewMode: ViewMode = runCatching {
         ViewMode.valueOf(prefs.getString(KEY_VIEW_MODE, ViewMode.GRID.name) ?: ViewMode.GRID.name)
     }.getOrDefault(ViewMode.GRID)
+    private var sortMode: SortMode = runCatching {
+        SortMode.valueOf(prefs.getString(KEY_SORT, SortMode.NAME_ASC.name) ?: SortMode.NAME_ASC.name)
+    }.getOrDefault(SortMode.NAME_ASC)
+
+    private val backStack = ArrayDeque<String>()
+    private val forwardStack = ArrayDeque<String>()
 
     private var clipboardPaths: List<String> = emptyList()
     private var clipboardCut: Boolean = false
@@ -82,67 +105,134 @@ class BrowserController(
     private val selectedPaths = LinkedHashSet<String>()
     private var currentItems: List<FileItem> = emptyList()
 
+    /** 目录缓存：原始条目与已构建的界面项都保留，命中时零构建直接绘制。 */
+    private data class Listing(
+        val entries: List<FsEntry>,
+        val items: List<FileItem>,
+        val sort: SortMode,
+        val hidden: Boolean,
+        val at: Long
+    )
+
+    /** 每个目录离开时的滚动位置与焦点项，返回时恢复。 */
+    private data class UiState(val scrollIndex: Int, val focusedPath: String?)
+
+    private val listings = HashMap<String, Listing>()
+    private val uiStates = HashMap<String, UiState>()
+    private val revalidating = HashSet<String>()
+    private var pendingRefresh = false
+    private var loadingPlaceholder: Runnable? = null
+    /** 首屏列表拿到焦点之前，忽略「用户已离开列表」的判断。 */
+    private var initialFocusDone = false
+
     fun view(): View = rootView
 
+    /** 共享等覆盖层关闭后，把焦点还给文件列表。 */
+    fun requestFocus() {
+        val focused = grid.findFocus()
+        val target = if (focused != null && focused !== grid) {
+            focused
+        } else {
+            (0 until grid.childCount).map { grid.getChildAt(it) }.firstOrNull()
+        }
+        if (target != null) target.requestFocus() else grid.requestFocus()
+    }
+
+    /** 窗口刚拿到焦点时补一次：冷启动首帧可能还没布局出格子。 */
+    fun ensureFocus() {
+        val focused = rootView.findFocus()
+        if (initialFocusDone && focused != null && focused !== grid) {
+            // 焦点是在窗口还没拿到焦点时设置的，补一次状态刷新
+            focused.refreshDrawableState()
+            return
+        }
+        val index = (grid.layoutManager as? LinearLayoutManager)
+            ?.findFirstVisibleItemPosition()
+            ?.coerceAtLeast(0) ?: 0
+        focusWhenReady(index, FOCUS_RETRY_COUNT)
+    }
+
     fun attach() {
-        updateLayoutManager()
         grid.adapter = adapter
         grid.itemAnimator = null
         grid.setHasFixedSize(true)
+        // 上下翻页时少做一次重新绑定，焦点移动更稳
+        grid.setItemViewCacheSize(24)
+        applyLayoutManager()
 
-        viewAction.setOnClickListener { showViewOptions() }
+        titleView.isFocusable = false
+        titleView.isClickable = false
+        storageUsage.isFocusable = false
+        selectionCount.isFocusable = false
+        listHeader.isFocusable = false
+        (listHeader as ViewGroup).descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+
+        backAction.setOnClickListener { goBack() }
+        forwardAction.setOnClickListener { goForward() }
+        gridAction.setOnClickListener { setViewMode(ViewMode.GRID) }
+        listAction.setOnClickListener { setViewMode(ViewMode.LIST) }
+        sortAction.setOnClickListener { cycleSort() }
         newFolderAction.setOnClickListener { showNewFolderDialog() }
         pasteAction.setOnClickListener { paste() }
         selectAction.setOnClickListener { enterSelectionMode() }
+        shareAction.setOnClickListener { onShare() }
+        moreAction.setOnClickListener { showMoreOptions() }
+        storageFooter.setOnClickListener {
+            onStorageAnalysis(rootFor(currentPath)?.path ?: currentPath)
+        }
 
         selCopy.setOnClickListener { applySelectionToClipboard(cut = false) }
         selCut.setOnClickListener { applySelectionToClipboard(cut = true) }
         selDelete.setOnClickListener { confirmDeleteSelected() }
         selCancel.setOnClickListener { exitSelectionMode() }
 
-        buildChips()
-        updateActions()
-
         listOf(
-            viewAction, newFolderAction, pasteAction, selectAction,
+            backAction, forwardAction, gridAction, listAction, sortAction,
+            newFolderAction, pasteAction, selectAction, shareAction, moreAction,
             selCopy, selCut, selDelete, selCancel
-        ).forEach { it.applyFocusScale(1.08f) }
+        ).forEach { FocusScale.apply(it, 1.06f) }
 
+        buildSidebar()
+        updateActions()
         navigateTo(currentPath)
     }
 
-    private fun View.applyFocusScale(scale: Float = 1.08f) {
-        setOnFocusChangeListener { v, hasFocus ->
-            val s = if (hasFocus) scale else 1.0f
-            val z = if (hasFocus) 4f else 0f
-            v.animate()
-                .scaleX(s)
-                .scaleY(s)
-                .translationZ(z)
-                .setDuration(120)
-                .start()
-        }
-    }
-
-    private fun updateLayoutManager() {
+    private fun applyLayoutManager() {
         adapter.viewMode = viewMode
+        adapter.columns = spanCount
         grid.layoutManager = if (viewMode == ViewMode.LIST) {
             LinearLayoutManager(context)
         } else {
             GridLayoutManager(context, spanCount)
         }
+        listHeader.visibility = if (viewMode == ViewMode.LIST) View.VISIBLE else View.GONE
     }
 
     fun release() {
+        loadToken++
         worker.shutdownNow()
+        loadWorker.shutdownNow()
     }
 
-    /** 重新读取当前目录，用于从查看器或解压返回后刷新列表。 */
+    /** 分析面板关闭后刷新侧边栏占用条。 */
+    fun refreshUsage() {
+        updateStorageUsage()
+    }
+
+    /** 从解压等会修改文件的页面返回时调用；查看器返回不会走这里，列表保持原样。 */
+    fun onResumed() {
+        if (pendingRefresh) {
+            pendingRefresh = false
+            refresh()
+        }
+    }
+
+    /** 重新读取当前目录（文件操作或解压后），保留滚动与焦点。 */
     fun refresh() {
-        if (selectionMode) return
-        val manager = grid.layoutManager as? LinearLayoutManager
-        val position = manager?.findFirstVisibleItemPosition() ?: 0
-        navigateTo(currentPath, focusPosition = position)
+        if (selectionMode || loading) return
+        saveUiState(currentPath)
+        listings.remove(currentPath)
+        navigateTo(currentPath, recordHistory = false)
     }
 
     /** 返回 false 表示已经在存储根目录，调用方应退出。 */
@@ -156,66 +246,545 @@ class BrowserController(
         return true
     }
 
+    // ---- 侧边栏 ----
+
+    private fun buildSidebar() {
+        sidebarList.removeAllViews()
+        quickLinkViews.clear()
+        storageViews.clear()
+
+        val primary = roots.firstOrNull()
+
+        addSidebarSection(R.string.sidebar_favorites)
+        if (primary != null) {
+            listOf(
+                Triple(R.string.shortcut_download, "Download", R.drawable.ic_fm_download),
+                Triple(R.string.shortcut_documents, "Documents", R.drawable.ic_fm_doc),
+                Triple(R.string.shortcut_pictures, "Pictures", R.drawable.ic_fm_image),
+                Triple(R.string.shortcut_movies, "Movies", R.drawable.ic_fm_video),
+                Triple(R.string.shortcut_music, "Music", R.drawable.ic_fm_audio),
+                Triple(R.string.shortcut_desktop, "Desktop", R.drawable.ic_fm_desktop)
+            ).forEach { (labelRes, dirName, iconRes) ->
+                val dir = File(primary.path, dirName)
+                if (!dir.isDirectory) return@forEach
+                val item = addSidebarItem(context.getString(labelRes), iconRes) {
+                    navigateTo(dir.absolutePath)
+                }
+                quickLinkViews[dir.absolutePath] = item
+            }
+        }
+
+        addSidebarSection(R.string.sidebar_locations)
+        roots.forEach { root ->
+            storageViews[root.path] = addSidebarItem(root.label, R.drawable.ic_fm_drive) {
+                navigateTo(root.path)
+            }
+        }
+
+        addSidebarSection(R.string.sidebar_share)
+        addSidebarItem(context.getString(R.string.share_entry), R.drawable.ic_fm_share) {
+            onShare()
+        }
+
+        // 遥控器：从最后一个侧边栏条目向下可落到存储占用入口
+        val lastSidebarItem = sidebarList.getChildAt(sidebarList.childCount - 1)
+        if (lastSidebarItem != null) {
+            lastSidebarItem.id = View.generateViewId()
+            lastSidebarItem.nextFocusDownId = R.id.storage_footer
+            storageFooter.nextFocusUpId = lastSidebarItem.id
+        }
+    }
+
+    private fun addSidebarSection(titleRes: Int) {
+        val title = LayoutInflater.from(context)
+            .inflate(R.layout.item_sidebar_section, sidebarList, false) as TextView
+        title.text = context.getString(titleRes)
+        title.isFocusable = false
+        sidebarList.addView(title)
+    }
+
+    private fun addSidebarItem(label: String, iconRes: Int, onClick: () -> Unit): View {
+        val item = LayoutInflater.from(context)
+            .inflate(R.layout.item_sidebar, sidebarList, false)
+        (item as ViewGroup).descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        item.findViewById<ImageView>(R.id.sidebar_icon).setImageResource(iconRes)
+        item.findViewById<TextView>(R.id.sidebar_label).text = label
+        item.setOnClickListener { onClick() }
+        sidebarList.addView(item)
+        return item
+    }
+
+    private fun updateSidebarSelection() {
+        quickLinkViews.values.forEach {
+            it.isSelected = false
+            it.refreshDrawableState()
+        }
+        storageViews.values.forEach {
+            it.isSelected = false
+            it.refreshDrawableState()
+        }
+
+        val exactQuick = quickLinkViews[currentPath]
+        if (exactQuick != null) {
+            exactQuick.isSelected = true
+            exactQuick.refreshDrawableState()
+            return
+        }
+        val root = rootFor(currentPath) ?: return
+        storageViews[root.path]?.let {
+            it.isSelected = true
+            it.refreshDrawableState()
+        }
+    }
+
+    private fun updateStorageUsage() {
+        val root = rootFor(currentPath) ?: roots.firstOrNull()
+        if (root == null) {
+            storageUsage.text = ""
+            storageBar.setUsage(0L, 0L)
+            return
+        }
+        val disk = File(root.path)
+        val total = disk.totalSpace
+        if (total <= 0L) {
+            storageUsage.text = root.label
+            storageBar.setUsage(0L, 0L)
+            return
+        }
+        val used = (total - disk.usableSpace).coerceAtLeast(0L)
+        storageUsage.text = context.getString(R.string.storage_usage, formatSize(used), formatSize(total))
+
+        // 侧边栏只表达真实的「已用 / 总量」，分类配色留给分析面板。
+        storageBar.setUsage(used, total)
+    }
+
+    // ---- 导航 ----
+
+    private fun rootFor(path: String): StorageRoot? =
+        roots.firstOrNull { path == it.path || path.startsWith("${it.path}/") }
+
     private fun upPath(): String? =
         if (rootPaths.contains(currentPath)) null else provider.parentOf(currentPath)
 
-    private fun navigateTo(path: String, focusPosition: Int = 0) {
-        currentPath = path
-        val root = roots.firstOrNull { path == it.path || path.startsWith("${it.path}/") }
-        if (root != null && path == root.path) {
-            titleView.text = root.label
-            pathView.text = ""
-            pathView.visibility = View.GONE
-        } else if (root != null) {
-            titleView.text = root.label
-            val sub = path.removePrefix(root.path).trim('/')
-            pathView.text = "›  " + sub.replace("/", "  ›  ")
-            pathView.visibility = View.VISIBLE
-        } else {
-            titleView.text = displayName(path)
-            pathView.text = path
-            pathView.visibility = View.VISIBLE
-        }
-
-        val loaded = provider.list(path)
-        val items = buildItems(loaded)
-        currentItems = items
-        adapter.submit(items)
-
-        emptyView.text = context.getString(
-            if (loaded == null) R.string.read_failed else R.string.empty_dir
-        )
-        emptyView.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-
-        updateChips()
-        updateActions()
-        focusAt(focusPosition)
-    }
-
     private fun displayName(path: String): String {
-        val root = roots.firstOrNull { path == it.path || path.startsWith("${it.path}/") }
+        val root = rootFor(path)
         if (root != null && path == root.path) return root.label
         if (root != null) return path.removePrefix(root.path).trim('/').substringAfterLast('/')
         return path.substringAfterLast('/').ifEmpty { path }
     }
 
-    private fun buildItems(loaded: List<FsEntry>?): List<FileItem> {
-        val items = ArrayList<FileItem>(loaded?.size?.plus(1) ?: 1)
-        val up = upPath()
-        if (up != null) {
-            items.add(FileItem("..", context.getString(R.string.go_parent), true, null))
-        }
-        loaded?.forEach { entry ->
-            if (!showHidden && entry.name.startsWith(".")) return@forEach
-            val sub = if (entry.isDirectory) {
-                formatDate(entry.lastModified).take(10)
-            } else {
-                formatSize(entry.size)
+    private fun navigateTo(path: String, focusPosition: Int = 0, recordHistory: Boolean = true) {
+        if (path != currentPath) {
+            saveUiState(currentPath)
+            if (selectionMode) {
+                selectionMode = false
+                selectedPaths.clear()
             }
+        }
+        if (recordHistory && path != currentPath) {
+            backStack.push(currentPath)
+            forwardStack.clear()
+        }
+        currentPath = path
+
+        val root = rootFor(path)
+        titleView.text = if (root != null && path == root.path) root.label else displayName(path)
+
+        updateSidebarSelection()
+        updateStorageUsage()
+        updateActions()
+        buildPathbar()
+        updateHistoryButtons()
+
+        // 目录列举放到后台线程，主线程只负责界面状态，避免 U 盘等慢速存储触发 ANR
+        val token = ++loadToken
+        val cached = listings[path]
+        if (cached != null) {
+            // 命中缓存：零构建直接绘制，再在后台校验有没有变化
+            val items = if (cached.sort == sortMode && cached.hidden == showHidden) {
+                cached.items
+            } else {
+                // 排序或显示隐藏变了：本地重排，不用等重新读磁盘
+                val entries = sortEntries(cached.entries)
+                buildItems(entries, upPath() != null, showHidden)
+                    .also { putListing(path, entries, it) }
+            }
+            applyListing(path, items, focusPosition, preserveCurrent = false)
+            revalidate(path, token)
+        } else {
+            loadListing(path, token, focusPosition)
+        }
+    }
+
+    private fun loadListing(path: String, token: Int, focusPosition: Int) {
+        loading = true
+        // 有旧内容时先留在屏幕上，稍后仍未读完再显示「正在加载」，常规目录不会闪一下空白；
+        // 首屏本来就没有内容可留，立即给出加载提示。
+        val hasContent = adapter.itemCount > 0
+        val showPlaceholder = Runnable {
+            if (token != loadToken || path != currentPath || !loading) return@Runnable
+            currentItems = emptyList()
+            adapter.submit(emptyList())
+            showStatus(R.string.loading_dir, spinning = true)
+            grid.requestFocus()
+        }
+        cancelLoadingPlaceholder()
+        loadingPlaceholder = showPlaceholder
+        if (hasContent) {
+            grid.postDelayed(showPlaceholder, LOADING_PLACEHOLDER_DELAY_MS)
+        } else {
+            showPlaceholder.run()
+        }
+
+        val includeParent = upPath() != null
+        val mode = sortMode
+        val hidden = showHidden
+        loadWorker.execute {
+            val entries = provider.list(path)
+            val listing = entries?.let {
+                val sorted = sortEntries(it, mode)
+                Listing(
+                    entries = sorted,
+                    items = buildItems(sorted, includeParent, hidden),
+                    sort = mode,
+                    hidden = hidden,
+                    at = System.currentTimeMillis()
+                )
+            }
+            activity.runOnUiThread {
+                if (token != loadToken || path != currentPath) return@runOnUiThread
+                cancelLoadingPlaceholder()
+                if (listing == null) {
+                    loading = false
+                    currentItems = emptyList()
+                    adapter.submit(emptyList())
+                    showStatus(R.string.read_failed, spinning = false)
+                    return@runOnUiThread
+                }
+                putListing(path, listing)
+                applyListing(path, listing.items, focusPosition, preserveCurrent = false)
+            }
+        }
+    }
+
+    /** 用一份已构建好的列表刷新界面；[preserveCurrent] 时保持当前滚动/焦点不跳。 */
+    private fun applyListing(
+        path: String,
+        items: List<FileItem>,
+        focusPosition: Int,
+        preserveCurrent: Boolean
+    ) {
+        if (path != currentPath) return
+        cancelLoadingPlaceholder()
+        val keepFocus = if (preserveCurrent) focusedPath() else null
+        val keepScroll = if (preserveCurrent) currentScrollIndex() else 0
+
+        currentItems = items
+        adapter.selectionMode = selectionMode
+        adapter.submit(items)
+        loading = false
+
+        if (items.isEmpty()) {
+            showStatus(R.string.empty_dir, spinning = false)
+        } else {
+            emptyBox.visibility = View.GONE
+        }
+        if (!preserveCurrent && items.size > MAX_ENTRIES) {
+            AppToast.show(
+                activity,
+                context.getString(R.string.toast_truncated, MAX_ENTRIES),
+                long = true
+            )
+        }
+
+        if (preserveCurrent) {
+            scrollAndFocus(focusPathIndex(keepFocus, keepScroll))
+        } else {
+            val state = uiStates[path]
+            val stateIndex = state?.focusedPath?.let { fp ->
+                items.indexOfFirst { it.path == fp }
+            } ?: -1
+            val scrollIndex = state?.scrollIndex ?: focusPosition
+            scrollAndFocus(if (stateIndex >= 0) stateIndex else scrollIndex)
+        }
+    }
+
+    /** 缓存命中后后台重新列举，只有内容变化时才更新界面。 */
+    private fun revalidate(path: String, token: Int) {
+        val cached = listings[path] ?: return
+        if (System.currentTimeMillis() - cached.at < REVALIDATE_MIN_MS) return
+        if (!revalidating.add(path)) return
+
+        val includeParent = upPath() != null
+        val mode = sortMode
+        val hidden = showHidden
+        loadWorker.execute {
+            val entries = provider.list(path)
+            val fresh = entries?.let {
+                val sorted = sortEntries(it, mode)
+                Listing(
+                    entries = sorted,
+                    items = buildItems(sorted, includeParent, hidden),
+                    sort = mode,
+                    hidden = hidden,
+                    at = System.currentTimeMillis()
+                )
+            }
+            activity.runOnUiThread {
+                revalidating.remove(path)
+                if (fresh == null || token != loadToken || path != currentPath) {
+                    return@runOnUiThread
+                }
+                val unchanged = cached.sort == fresh.sort && cached.hidden == fresh.hidden &&
+                    sameEntries(cached.entries, fresh.entries)
+                if (unchanged) {
+                    listings[path] = fresh
+                    return@runOnUiThread
+                }
+                putListing(path, fresh)
+                applyListing(path, fresh.items, 0, preserveCurrent = true)
+            }
+        }
+    }
+
+    private fun putListing(path: String, listing: Listing) {
+        listings[path] = listing
+        if (listings.size > MAX_CACHED_LISTINGS) {
+            val oldest = listings.entries.minByOrNull { it.value.at }?.key ?: return
+            listings.remove(oldest)
+        }
+    }
+
+    /** 排序/隐藏开关变化时就地更新缓存，避免再读一次磁盘。 */
+    private fun putListing(path: String, entries: List<FsEntry>, items: List<FileItem>) {
+        putListing(
+            path,
+            Listing(
+                entries = entries,
+                items = items,
+                sort = sortMode,
+                hidden = showHidden,
+                at = System.currentTimeMillis()
+            )
+        )
+    }
+
+    private fun cancelLoadingPlaceholder() {
+        val pending = loadingPlaceholder ?: return
+        grid.removeCallbacks(pending)
+        loadingPlaceholder = null
+    }
+
+    private fun showStatus(resId: Int, spinning: Boolean) {
+        emptyText.setText(resId)
+        loadingRing.visibility = if (spinning) View.VISIBLE else View.GONE
+        emptyBox.visibility = View.VISIBLE
+    }
+
+    private fun sameEntries(a: List<FsEntry>, b: List<FsEntry>): Boolean {
+        if (a.size != b.size) return false
+        for (index in a.indices) {
+            val x = a[index]
+            val y = b[index]
+            if (x.name != y.name || x.path != y.path || x.isDirectory != y.isDirectory ||
+                x.size != y.size || x.lastModified != y.lastModified
+            ) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun saveUiState(path: String) {
+        if (path != currentPath || currentItems.isEmpty()) return
+        val manager = grid.layoutManager as? LinearLayoutManager ?: return
+        val first = manager.findFirstVisibleItemPosition().coerceAtLeast(0)
+        uiStates[path] = UiState(first, focusedPath())
+        if (uiStates.size > MAX_UI_STATES) {
+            uiStates.remove(uiStates.keys.first())
+        }
+    }
+
+    private fun focusedPath(): String? {
+        val focused = grid.findFocus() ?: return null
+        // 焦点可能落在列表本身或格子内部的子视图上，只有格子根视图才有adapter位置
+        if (focused === grid || focused.parent !== grid) return null
+        val position = grid.getChildAdapterPosition(focused)
+        return currentItems.getOrNull(position)?.path
+    }
+
+    private fun currentScrollIndex(): Int =
+        (grid.layoutManager as? LinearLayoutManager)
+            ?.findFirstVisibleItemPosition()
+            ?.coerceAtLeast(0) ?: 0
+
+    private fun focusPathIndex(path: String?, fallback: Int): Int {
+        if (path != null) {
+            val index = currentItems.indexOfFirst { it.path == path }
+            if (index >= 0) return index
+        }
+        return fallback
+    }
+
+    private fun scrollAndFocus(index: Int) {
+        if (adapter.itemCount == 0) {
+            grid.requestFocus()
+            return
+        }
+        val target = index.coerceIn(0, adapter.itemCount - 1)
+        grid.scrollToPosition(target)
+        focusWhenReady(target, FOCUS_RETRY_COUNT, respectUserFocus = false)
+    }
+
+    /** 列表可能还没完成布局；短暂重试后再让列表本身持有焦点。 */
+    private fun focusWhenReady(position: Int, attempts: Int, respectUserFocus: Boolean = true) {
+        val task = Runnable {
+            if (position >= adapter.itemCount) {
+                if (attempts > 0) {
+                    grid.postDelayed(
+                        { focusWhenReady(position, attempts - 1, respectUserFocus) },
+                        FOCUS_RETRY_DELAY_MS
+                    )
+                }
+                return@Runnable
+            }
+            // 用户已经用方向键离开列表时不再抢回焦点
+            if (respectUserFocus && initialFocusDone) {
+                val focused = rootView.findFocus()
+                if (focused != null && !isInGrid(focused)) return@Runnable
+            }
+            val holder = grid.findViewHolderForAdapterPosition(position)
+            if (holder != null) {
+                if (holder.itemView.requestFocus()) initialFocusDone = true
+            } else if (attempts > 0) {
+                grid.scrollToPosition(position)
+                focusWhenReady(position, attempts - 1, respectUserFocus)
+            } else if (grid.requestFocus()) {
+                initialFocusDone = true
+            }
+        }
+        if (attempts == FOCUS_RETRY_COUNT) {
+            grid.post(task)
+        } else {
+            grid.postDelayed(task, FOCUS_RETRY_DELAY_MS)
+        }
+    }
+
+    private fun isInGrid(view: View): Boolean {
+        var node: View? = view
+        while (node != null) {
+            if (node === grid) return true
+            node = node.parent as? View
+        }
+        return false
+    }
+
+    private fun goBack() {
+        if (backStack.isEmpty()) return
+        val target = backStack.pop()
+        forwardStack.push(currentPath)
+        navigateTo(target, recordHistory = false)
+    }
+
+    private fun goForward() {
+        if (forwardStack.isEmpty()) return
+        val target = forwardStack.pop()
+        backStack.push(currentPath)
+        navigateTo(target, recordHistory = false)
+    }
+
+    private fun updateHistoryButtons() {
+        val canBack = backStack.isNotEmpty()
+        backAction.isEnabled = canBack
+        backAction.isFocusable = canBack
+        backAction.alpha = if (canBack) 1f else 0.3f
+
+        val canForward = forwardStack.isNotEmpty()
+        forwardAction.isEnabled = canForward
+        forwardAction.isFocusable = canForward
+        forwardAction.alpha = if (canForward) 1f else 0.3f
+    }
+
+    private fun buildPathbar() {
+        pathbar.removeAllViews()
+        val root = rootFor(currentPath)
+        val segments = ArrayList<Pair<String, String>>()
+        if (root != null) {
+            segments.add(root.label to root.path)
+            val relative = currentPath.removePrefix(root.path).trim('/')
+            if (relative.isNotEmpty()) {
+                var accumulated = root.path
+                relative.split('/').forEach { segment ->
+                    accumulated = "$accumulated/$segment"
+                    segments.add(segment to accumulated)
+                }
+            }
+        } else {
+            segments.add(displayName(currentPath) to currentPath)
+        }
+
+        segments.forEachIndexed { index, segment ->
+            if (index > 0) pathbar.addView(makePathSeparator())
+            val current = index == segments.lastIndex
+            val view = makePathSegment(segment.first, current)
+            if (!current) view.setOnClickListener { navigateTo(segment.second) }
+            FocusScale.apply(view, 1.03f)
+            pathbar.addView(view)
+        }
+    }
+
+    private fun makePathSegment(text: String, current: Boolean): TextView = TextView(context).apply {
+        this.text = text
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        setTextColor(context.getColor(if (current) R.color.fm_text else R.color.fm_text_secondary))
+        setBackgroundResource(R.drawable.bg_fm_path_segment)
+        setPadding(dp(5), dp(2), dp(5), dp(2))
+        isFocusable = !current
+        isClickable = !current
+        if (current) setTypeface(typeface, Typeface.BOLD)
+    }
+
+    private fun makePathSeparator(): TextView = TextView(context).apply {
+        text = "›"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        setTextColor(context.getColor(R.color.fm_text_tertiary))
+        setPadding(dp(1), 0, dp(1), 0)
+        isFocusable = false
+    }
+
+    private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).toInt()
+
+    // ---- 列表数据 ----
+
+    private fun sortEntries(entries: List<FsEntry>, mode: SortMode = sortMode): List<FsEntry> =
+        entries.sortedWith { a, b ->
+            if (a.isDirectory != b.isDirectory) return@sortedWith if (a.isDirectory) -1 else 1
+            val primary = when (mode) {
+                SortMode.NAME_ASC -> a.name.compareTo(b.name, ignoreCase = true)
+                SortMode.NAME_DESC -> b.name.compareTo(a.name, ignoreCase = true)
+                SortMode.SIZE_DESC -> b.size.compareTo(a.size)
+                SortMode.DATE_DESC -> b.lastModified.compareTo(a.lastModified)
+            }
+            if (primary != 0) primary else a.name.compareTo(b.name, ignoreCase = true)
+        }
+
+    /** 在后台线程构建列表项，避免大目录格式化上千条名称/大小时卡住界面。 */
+    private fun buildItems(
+        entries: List<FsEntry>,
+        includeParent: Boolean,
+        hidden: Boolean
+    ): List<FileItem> {
+        val visible = entries.take(MAX_ENTRIES)
+        val items = ArrayList<FileItem>(visible.size + 1)
+        if (includeParent) {
+            items.add(FileItem(context.getString(R.string.go_parent), "", true, null))
+        }
+        visible.forEach { entry ->
+            if (!hidden && entry.name.startsWith(".")) return@forEach
             items.add(
                 FileItem(
                     title = entry.name,
-                    subtitle = sub,
+                    subtitle = if (entry.isDirectory) "" else formatSize(entry.size),
                     isDirectory = entry.isDirectory,
                     path = entry.path,
                     kind = if (entry.isDirectory) FileKind.UNSUPPORTED
@@ -228,7 +797,10 @@ class BrowserController(
         return items
     }
 
+    // ---- 条目交互 ----
+
     private fun onItemClick(item: FileItem) {
+        if (loading) return
         if (selectionMode) {
             toggleSelection(item)
             return
@@ -241,6 +813,7 @@ class BrowserController(
     }
 
     private fun onItemLongClick(item: FileItem) {
+        if (loading) return
         val path = item.path ?: return
         if (selectionMode) {
             toggleSelection(item)
@@ -256,46 +829,55 @@ class BrowserController(
             actions.add(context.getString(R.string.menu_extract) to { extractArchive(path) })
         }
 
-        AlertDialog.Builder(context, DIALOG_THEME)
-            .setTitle(item.title)
-            .setItems(actions.map { it.first }.toTypedArray()) { _, which ->
-                actions[which].second()
-            }
-            .show()
+        LightDialogs.showMenu(context, item.title, actions.map { it.first }) { which ->
+            actions[which].second()
+        }
     }
 
     private fun openFile(path: String, name: String) {
-        val target = when (FileTypes.kindOf(name)) {
+        val kind = FileTypes.kindOf(name)
+        if (kind == FileKind.ARCHIVE) {
+            // 解压会写入当前目录，返回时需要刷新；查看器不会改文件，返回保持原样
+            pendingRefresh = true
+            StorageUsage.invalidateTrees()
+        }
+        val target = when (kind) {
             FileKind.ARCHIVE -> runCatching { ArchiveActivity.intent(context, path) }
             FileKind.UNSUPPORTED -> null
             else -> runCatching { ViewerActivity.intent(context, path) }
         }
         if (target == null) {
-            Toast.makeText(context, R.string.unsupported_file, Toast.LENGTH_SHORT).show()
+            AppToast.show(activity, context.getString(R.string.unsupported_file))
             return
         }
         target.onSuccess { context.startActivity(it) }
             .onFailure {
-                Toast.makeText(context, R.string.load_failed, Toast.LENGTH_SHORT).show()
+                AppToast.show(activity, context.getString(R.string.load_failed))
             }
     }
 
     // ---- 选择模式 ----
 
     private fun enterSelectionMode() {
+        if (loading) return
         selectionMode = true
         selectedPaths.clear()
+        adapter.selectionMode = true
         updateActions()
         adapter.submit(currentItems.map { it.copy(selected = false) })
-        Toast.makeText(context, R.string.selection_hint, Toast.LENGTH_SHORT).show()
+        AppToast.show(activity, context.getString(R.string.selection_hint))
+        // 原焦点所在的普通操作组被隐藏，把焦点交给文件列表，避免焦点落空
+        focusAt(0)
     }
 
     private fun exitSelectionMode() {
         if (!selectionMode) return
         selectionMode = false
         selectedPaths.clear()
+        adapter.selectionMode = false
         updateActions()
         adapter.submit(currentItems.map { it.copy(selected = false) })
+        focusAt(0)
     }
 
     private fun toggleSelection(item: FileItem) {
@@ -325,68 +907,103 @@ class BrowserController(
     private fun confirmDeleteSelected() {
         val paths = selectedPaths.toList()
         if (paths.isEmpty()) return
-        AlertDialog.Builder(context, DIALOG_THEME)
-            .setTitle(R.string.dialog_delete_title)
-            .setMessage(context.getString(R.string.dialog_delete_message_multi, paths.size))
-            .setPositiveButton(R.string.dialog_ok) { _, _ ->
-                exitSelectionMode()
-                runOp { paths.forEach { FileOps.delete(File(it)) } }
-            }
-            .setNegativeButton(R.string.dialog_cancel, null)
-            .show()
+        LightDialogs.showConfirm(
+            context,
+            context.getString(R.string.dialog_delete_title),
+            context.getString(R.string.dialog_delete_message_multi, paths.size)
+        ) {
+            exitSelectionMode()
+            runOp(deletedPaths = paths) { paths.forEach { FileOps.delete(File(it)) } }
+        }
     }
 
-    // ---- 视图选项 ----
+    // ---- 工具栏操作 ----
 
-    private fun showViewOptions() {
+    private fun setViewMode(mode: ViewMode) {
+        if (viewMode == mode) return
+        viewMode = mode
+        prefs.edit().putString(KEY_VIEW_MODE, mode.name).apply()
+        applyLayoutManager()
+        navigateTo(currentPath, recordHistory = false)
+        val target = if (mode == ViewMode.GRID) gridAction else listAction
+        target.post { target.requestFocus() }
+    }
+
+    private fun cycleSort() {
+        sortMode = when (sortMode) {
+            SortMode.NAME_ASC -> SortMode.NAME_DESC
+            SortMode.NAME_DESC -> SortMode.SIZE_DESC
+            SortMode.SIZE_DESC -> SortMode.DATE_DESC
+            SortMode.DATE_DESC -> SortMode.NAME_ASC
+        }
+        prefs.edit().putString(KEY_SORT, sortMode.name).apply()
+        AppToast.show(
+            activity,
+            context.getString(R.string.toast_sort, context.getString(sortLabelRes()))
+        )
+        navigateTo(currentPath, recordHistory = false)
+        sortAction.post { sortAction.requestFocus() }
+    }
+
+    private fun sortLabelRes(): Int = when (sortMode) {
+        SortMode.NAME_ASC -> R.string.sort_name_asc
+        SortMode.NAME_DESC -> R.string.sort_name_desc
+        SortMode.SIZE_DESC -> R.string.sort_size_desc
+        SortMode.DATE_DESC -> R.string.sort_date_desc
+    }
+
+    private fun showMoreOptions() {
         val isGrid = viewMode == ViewMode.GRID
-        val labels = if (isGrid) {
-            arrayOf(
-                context.getString(
-                    if (showHidden) R.string.view_hidden_on else R.string.view_hidden_off
-                ),
-                context.getString(R.string.view_mode_to_list),
-                context.getString(R.string.view_columns, 4),
-                context.getString(R.string.view_columns, 5),
-                context.getString(R.string.view_columns, 6)
-            )
-        } else {
-            arrayOf(
-                context.getString(
-                    if (showHidden) R.string.view_hidden_on else R.string.view_hidden_off
-                ),
-                context.getString(R.string.view_mode_to_grid)
-            )
+        val labels = ArrayList<String>(4)
+        labels.add(context.getString(if (showHidden) R.string.view_hidden_on else R.string.view_hidden_off))
+        if (isGrid) {
+            labels.add(context.getString(R.string.view_columns, 4))
+            labels.add(context.getString(R.string.view_columns, 5))
+            labels.add(context.getString(R.string.view_columns, 6))
         }
 
-        AlertDialog.Builder(context, DIALOG_THEME)
-            .setTitle(R.string.action_view)
-            .setItems(labels) { _, which ->
-                when {
-                    which == 0 -> {
-                        showHidden = !showHidden
-                        prefs.edit().putBoolean(KEY_SHOW_HIDDEN, showHidden).apply()
-                    }
-                    which == 1 -> {
-                        viewMode = if (isGrid) ViewMode.LIST else ViewMode.GRID
-                        prefs.edit().putString(KEY_VIEW_MODE, viewMode.name).apply()
-                        updateLayoutManager()
-                    }
-                    isGrid && which == 2 -> setColumns(4)
-                    isGrid && which == 3 -> setColumns(5)
-                    isGrid && which == 4 -> setColumns(6)
+        LightDialogs.showMenu(context, context.getString(R.string.action_view), labels) { which ->
+            when {
+                which == 0 -> {
+                    showHidden = !showHidden
+                    prefs.edit().putBoolean(KEY_SHOW_HIDDEN, showHidden).apply()
                 }
-                navigateTo(currentPath)
-                viewAction.post { viewAction.requestFocus() }
+                isGrid && which in 1..3 -> setColumns(which + 3)
             }
-            .show()
+            navigateTo(currentPath, recordHistory = false)
+            moreAction.post { moreAction.requestFocus() }
+        }
     }
 
     private fun setColumns(count: Int) {
         spanCount = count
         prefs.edit().putInt(KEY_COLUMNS, count).apply()
-        if (viewMode == ViewMode.GRID) {
-            grid.layoutManager = GridLayoutManager(context, count)
+        if (viewMode == ViewMode.GRID) applyLayoutManager()
+    }
+
+    private fun updateActions() {
+        normalActions.visibility = if (selectionMode) View.GONE else View.VISIBLE
+        selectionActions.visibility = if (selectionMode) View.VISIBLE else View.GONE
+
+        gridAction.isSelected = viewMode == ViewMode.GRID
+        listAction.isSelected = viewMode == ViewMode.LIST
+        gridAction.refreshDrawableState()
+        listAction.refreshDrawableState()
+
+        val hasClipboard = clipboardPaths.isNotEmpty()
+        pasteAction.isEnabled = hasClipboard
+        pasteAction.isFocusable = hasClipboard
+        pasteAction.alpha = if (hasClipboard) 1f else 0.3f
+
+        if (selectionMode) {
+            val count = selectedPaths.size
+            selectionCount.text = context.getString(R.string.selection_count, count)
+            listOf(selCopy, selCut, selDelete).forEach { chip ->
+                chip.isEnabled = count > 0
+                chip.isFocusable = count > 0
+                chip.isClickable = count > 0
+                chip.alpha = if (count > 0) 1f else 0.35f
+            }
         }
     }
 
@@ -401,7 +1018,7 @@ class BrowserController(
         } else {
             context.getString(if (cut) R.string.toast_cut else R.string.toast_copied)
         }
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        AppToast.show(activity, message)
     }
 
     private fun paste() {
@@ -419,12 +1036,12 @@ class BrowserController(
     }
 
     private fun showRenameDialog(item: FileItem, path: String) {
-        val input = EditText(context).apply {
-            inputType = InputType.TYPE_CLASS_TEXT
-            setText(item.title)
-            setSelection(item.title.length)
-        }
-        showTextDialog(R.string.dialog_rename_title, input) { name ->
+        LightDialogs.showText(
+            context,
+            context.getString(R.string.dialog_rename_title),
+            item.title,
+            ""
+        ) { name ->
             if (name.isNotEmpty() && name != item.title) {
                 runOp { FileOps.rename(File(path), name) }
             }
@@ -432,171 +1049,106 @@ class BrowserController(
     }
 
     private fun showNewFolderDialog() {
-        val input = EditText(context).apply {
-            inputType = InputType.TYPE_CLASS_TEXT
-            hint = context.getString(R.string.hint_name)
-        }
-        showTextDialog(R.string.dialog_new_folder_title, input) { name ->
+        LightDialogs.showText(
+            context,
+            context.getString(R.string.dialog_new_folder_title),
+            "",
+            context.getString(R.string.hint_name)
+        ) { name ->
             if (name.isNotEmpty()) {
                 runOp { FileOps.createFolder(File(currentPath), name) }
             }
         }
     }
 
-    private fun showTextDialog(titleRes: Int, input: EditText, onConfirm: (String) -> Unit) {
-        val container = FrameLayout(context).apply {
-            setPadding(56, 16, 56, 0)
-            addView(
-                input,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-            )
-        }
-        AlertDialog.Builder(context, DIALOG_THEME)
-            .setTitle(titleRes)
-            .setView(container)
-            .setPositiveButton(R.string.dialog_ok) { _, _ ->
-                onConfirm(input.text.toString().trim())
-            }
-            .setNegativeButton(R.string.dialog_cancel, null)
-            .show()
-    }
-
     private fun confirmDelete(item: FileItem, path: String) {
-        AlertDialog.Builder(context, DIALOG_THEME)
-            .setTitle(R.string.dialog_delete_title)
-            .setMessage(context.getString(R.string.dialog_delete_message, item.title))
-            .setPositiveButton(R.string.dialog_ok) { _, _ ->
-                runOp { FileOps.delete(File(path)) }
-            }
-            .setNegativeButton(R.string.dialog_cancel, null)
-            .show()
+        LightDialogs.showConfirm(
+            context,
+            context.getString(R.string.dialog_delete_title),
+            context.getString(R.string.dialog_delete_message, item.title)
+        ) {
+            runOp(deletedPaths = listOf(path)) { FileOps.delete(File(path)) }
+        }
     }
 
     private fun extractArchive(path: String) {
         val archive = File(path)
         val parent = archive.parentFile ?: return
         val dest = FileOps.uniqueTarget(parent, archive.nameWithoutExtension)
-        Toast.makeText(context, R.string.archive_extracting, Toast.LENGTH_SHORT).show()
+        AppToast.show(activity, context.getString(R.string.archive_extracting))
         worker.execute {
             val result = runCatching { ZipArchive.extractAll(archive, dest) }
             activity.runOnUiThread {
                 result.onSuccess { written ->
-                    Toast.makeText(
-                        context,
+                    StorageUsage.invalidateTrees()
+                    AppToast.show(
+                        activity,
                         context.getString(R.string.archive_extracted, written, dest.name),
-                        Toast.LENGTH_LONG
-                    ).show()
+                        long = true
+                    )
                 }.onFailure { error ->
-                    Toast.makeText(
-                        context,
+                    AppToast.show(
+                        activity,
                         error.message ?: context.getString(R.string.load_failed),
-                        Toast.LENGTH_LONG
-                    ).show()
+                        long = true
+                    )
                 }
-                navigateTo(currentPath)
+                navigateTo(currentPath, recordHistory = false)
             }
         }
     }
 
-    private fun runOp(clearClipboard: Boolean = false, block: () -> Unit) {
-        Toast.makeText(context, R.string.toast_working, Toast.LENGTH_SHORT).show()
+    private fun runOp(
+        clearClipboard: Boolean = false,
+        deletedPaths: List<String> = emptyList(),
+        invalidateAnalysis: Boolean = true,
+        block: () -> Unit
+    ) {
+        AppToast.show(activity, context.getString(R.string.toast_working))
         worker.execute {
             val failure = runCatching { block() }.exceptionOrNull()
+            when {
+                failure != null -> {
+                    if (deletedPaths.isNotEmpty() || invalidateAnalysis) {
+                        StorageUsage.invalidateTrees()
+                    }
+                }
+                deletedPaths.isNotEmpty() -> StorageUsage.onDeleted(deletedPaths)
+                invalidateAnalysis -> StorageUsage.invalidateTrees()
+            }
             activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                val affectedDirs = clipboardPaths.mapNotNull { File(it).parent } +
+                    deletedPaths.mapNotNull { File(it).parent }
                 if (failure == null) {
                     if (clearClipboard) {
                         clipboardPaths = emptyList()
                         clipboardCut = false
                     }
-                    Toast.makeText(context, R.string.toast_done, Toast.LENGTH_SHORT).show()
+                    AppToast.show(activity, context.getString(R.string.toast_done))
                 } else {
-                    Toast.makeText(
-                        context,
+                    AppToast.show(
+                        activity,
                         failure.message ?: context.getString(R.string.load_failed),
-                        Toast.LENGTH_LONG
-                    ).show()
+                        long = true
+                    )
                 }
                 updateActions()
-                navigateTo(currentPath)
+                saveUiState(currentPath)
+                listings.keys.removeAll { it == currentPath || it in affectedDirs }
+                navigateTo(currentPath, recordHistory = false)
             }
-        }
-    }
-
-    private fun updateActions() {
-        normalActions.visibility = if (selectionMode) View.GONE else View.VISIBLE
-        selectionActions.visibility = if (selectionMode) View.VISIBLE else View.GONE
-
-        val hasClipboard = clipboardPaths.isNotEmpty()
-        pasteAction.isEnabled = hasClipboard
-        pasteAction.isFocusable = hasClipboard
-        pasteAction.isClickable = hasClipboard
-        pasteAction.alpha = if (hasClipboard) 1f else 0.35f
-
-        if (selectionMode) {
-            val count = selectedPaths.size
-            selectionCount.text = context.getString(R.string.selection_count, count)
-            listOf(selCopy, selCut, selDelete).forEach { chip ->
-                chip.isEnabled = count > 0
-                chip.isFocusable = count > 0
-                chip.isClickable = count > 0
-                chip.alpha = if (count > 0) 1f else 0.35f
-            }
-        }
-    }
-
-    private fun buildChips() {
-        chipsRow.removeAllViews()
-        chipViews.clear()
-        roots.forEachIndexed { index, root ->
-            val chip = LayoutInflater.from(context)
-                .inflate(R.layout.item_chip, chipsRow, false) as TextView
-            val disk = File(root.path)
-            val total = disk.totalSpace
-            val free = disk.usableSpace
-            val label = if (total > 0L) {
-                val used = (total - free).coerceAtLeast(0L)
-                "${root.label} (${formatSize(used)} / ${formatSize(total)})"
-            } else {
-                root.label
-            }
-            chip.text = label
-            chip.setOnClickListener { navigateTo(root.path) }
-            chip.applyFocusScale(1.08f)
-            chip.nextFocusUpId = R.id.action_view
-            if (index == roots.size - 1) {
-                chip.nextFocusRightId = R.id.action_view
-            }
-            chipsRow.addView(chip)
-            chipViews[root.path] = chip
-        }
-    }
-
-    private fun updateChips() {
-        chipViews.forEach { (path, chip) ->
-            val selected = currentPath == path || currentPath.startsWith("$path/")
-            chip.setBackgroundResource(
-                if (selected) R.drawable.bg_chip_selected else R.drawable.bg_chip
-            )
-            chip.setTextColor(
-                context.getColor(if (selected) R.color.chip_selected_text else R.color.text_primary)
-            )
         }
     }
 
     private fun focusAt(position: Int) {
-        grid.post {
-            if (adapter.itemCount == 0) {
-                grid.requestFocus()
-                return@post
-            }
-            val target = position.coerceIn(0, adapter.itemCount - 1)
-            grid.scrollToPosition(target)
-            val holder = grid.findViewHolderForAdapterPosition(target)
-            if (holder != null) holder.itemView.requestFocus() else grid.requestFocus()
+        if (adapter.itemCount == 0) {
+            grid.requestFocus()
+            return
         }
+        val target = position.coerceIn(0, adapter.itemCount - 1)
+        grid.scrollToPosition(target)
+        focusWhenReady(target, FOCUS_RETRY_COUNT, respectUserFocus = false)
     }
 
     private fun formatSize(bytes: Long): String {
@@ -611,21 +1163,20 @@ class BrowserController(
         return String.format(Locale.US, "%.1f %s", value, units[index])
     }
 
-    private fun formatDate(millis: Long): String {
-        if (millis <= 0L) return ""
-        return dateFormat.get()?.format(Date(millis)) ?: ""
-    }
-
     private companion object {
         const val PREFS = "filemanager"
         const val KEY_SHOW_HIDDEN = "show_hidden"
         const val KEY_COLUMNS = "columns"
         const val KEY_VIEW_MODE = "view_mode"
+        const val KEY_SORT = "sort_mode"
         const val DEFAULT_COLUMNS = 5
-        const val DIALOG_THEME = android.R.style.Theme_Material_Dialog_Alert
-
-        val dateFormat = ThreadLocal.withInitial {
-            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-        }
+        const val MAX_ENTRIES = 5000
+        const val REVALIDATE_MIN_MS = 5000L
+        const val MAX_CACHED_LISTINGS = 40
+        const val MAX_UI_STATES = 100
+        /** 读取很快的目录不显示加载占位，避免一帧空白闪烁。 */
+        const val LOADING_PLACEHOLDER_DELAY_MS = 140L
+        const val FOCUS_RETRY_COUNT = 4
+        const val FOCUS_RETRY_DELAY_MS = 40L
     }
 }

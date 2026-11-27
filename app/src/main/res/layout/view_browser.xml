@@ -2,194 +2,346 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:clipChildren="false"
-    android:clipToPadding="false"
-    android:orientation="vertical"
-    android:paddingStart="40dp"
-    android:paddingTop="18dp"
-    android:paddingEnd="40dp"
-    android:paddingBottom="16dp">
+    android:background="@color/fm_bg"
+    android:orientation="horizontal">
 
-    <!-- 第一行：左侧胶囊面包屑导航，右侧操作胶囊按钮组 -->
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:clipChildren="false"
-        android:clipToPadding="false"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:id="@+id/sidebar"
+        android:layout_width="210dp"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_fm_sidebar"
+        android:orientation="vertical"
+        android:paddingStart="8dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="8dp">
 
-        <LinearLayout
-            android:id="@+id/breadcrumb_pill"
-            android:layout_width="0dp"
-            android:layout_height="38dp"
+        <ScrollView
+            android:id="@+id/sidebar_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
             android:layout_weight="1"
-            android:layout_marginEnd="20dp"
-            android:background="@drawable/bg_breadcrumb_pill"
-            android:gravity="center_vertical"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp">
+            android:fillViewport="false"
+            android:scrollbars="none">
 
-            <TextView
-                android:id="@+id/folder_title"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:id="@+id/sidebar_items"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/path"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:ellipsize="middle"
-                android:maxLines="1"
-                android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
-        </LinearLayout>
+                android:orientation="vertical" />
+        </ScrollView>
 
         <LinearLayout
-            android:id="@+id/normal_actions"
-            android:layout_width="wrap_content"
+            android:id="@+id/storage_footer"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/action_view"
-                style="@style/Widget.Chip"
-                android:drawableStart="@drawable/ic_action_view"
-                android:drawablePadding="6dp"
-                android:gravity="center_vertical"
-                android:nextFocusDown="@+id/file_grid"
-                android:nextFocusLeft="@+id/chips"
-                android:text="@string/action_view" />
-
-            <TextView
-                android:id="@+id/action_new_folder"
-                style="@style/Widget.Chip"
-                android:drawableStart="@drawable/ic_action_new_folder"
-                android:drawablePadding="6dp"
-                android:gravity="center_vertical"
-                android:nextFocusDown="@+id/file_grid"
-                android:text="@string/action_new_folder" />
-
-            <TextView
-                android:id="@+id/action_paste"
-                style="@style/Widget.Chip"
-                android:drawableStart="@drawable/ic_action_paste"
-                android:drawablePadding="6dp"
-                android:gravity="center_vertical"
-                android:nextFocusDown="@+id/file_grid"
-                android:text="@string/action_paste" />
-
-            <TextView
-                android:id="@+id/action_select"
-                style="@style/Widget.Chip"
-                android:drawableStart="@drawable/ic_action_select"
-                android:drawablePadding="6dp"
-                android:gravity="center_vertical"
-                android:nextFocusDown="@+id/file_grid"
-                android:text="@string/action_select" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/selection_actions"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:clipChildren="false"
-            android:clipToPadding="false"
+            android:background="@drawable/bg_fm_sidebar_item"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:visibility="gone">
+            android:paddingStart="8dp"
+            android:paddingTop="14dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="14dp">
 
-            <TextView
-                android:id="@+id/selection_count"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="14dp"
-                android:textColor="@color/text_secondary"
-                android:textSize="14sp" />
+                android:layout_weight="1"
+                android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/action_sel_copy"
-                style="@style/Widget.Chip"
-                android:nextFocusDown="@+id/file_grid"
-                android:nextFocusLeft="@+id/chips"
-                android:text="@string/menu_copy" />
+                <com.local.filemanager.ui.StorageBarView
+                    android:id="@+id/storage_bar"
+                    android:layout_width="match_parent"
+                    android:layout_height="6dp" />
 
-            <TextView
-                android:id="@+id/action_sel_cut"
-                style="@style/Widget.Chip"
-                android:nextFocusDown="@+id/file_grid"
-                android:text="@string/menu_cut" />
+                <TextView
+                    android:id="@+id/storage_usage"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textColor="@color/fm_text_tertiary"
+                    android:textSize="9.5sp" />
+            </LinearLayout>
 
-            <TextView
-                android:id="@+id/action_sel_delete"
-                style="@style/Widget.Chip"
-                android:nextFocusDown="@+id/file_grid"
-                android:text="@string/menu_delete" />
-
-            <TextView
-                android:id="@+id/action_sel_cancel"
-                style="@style/Widget.Chip"
-                android:nextFocusDown="@+id/file_grid"
-                android:text="@string/dialog_cancel" />
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginStart="4dp"
+                android:contentDescription="@string/cd_storage_analysis"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_fm_chevron_right" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 第二行：存储设备切换标签 -->
-    <HorizontalScrollView
-        android:id="@+id/chips_scroll"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:clipChildren="false"
-        android:clipToPadding="false"
-        android:nextFocusRight="@+id/action_view"
-        android:nextFocusUp="@+id/action_view"
-        android:scrollbars="none">
+    <LinearLayout
+        android:id="@+id/main"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:orientation="vertical">
 
         <LinearLayout
-            android:id="@+id/chips"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
-
-    <!-- 主展示区 -->
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="8dp"
-        android:layout_weight="1"
-        android:clipChildren="false"
-        android:clipToPadding="false">
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/file_grid"
+            android:id="@+id/toolbar"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:descendantFocusability="afterDescendants"
-            android:focusable="true"
-            android:scrollbars="none" />
+            android:layout_height="46dp"
+            android:background="@drawable/bg_fm_toolbar"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingEnd="13dp">
 
-        <TextView
-            android:id="@+id/empty"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:textColor="@color/text_secondary"
-            android:textSize="15sp" />
-    </FrameLayout>
+            <ImageView
+                android:id="@+id/action_back"
+                style="@style/Widget.FmToolbarIcon"
+                android:contentDescription="@string/cd_back"
+                android:src="@drawable/ic_fm_chevron_left" />
 
+            <ImageView
+                android:id="@+id/action_forward"
+                style="@style/Widget.FmToolbarIcon"
+                android:layout_marginStart="2dp"
+                android:contentDescription="@string/cd_forward"
+                android:src="@drawable/ic_fm_chevron_right" />
+
+            <TextView
+                android:id="@+id/folder_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:singleLine="true"
+                android:textColor="@color/fm_text_secondary"
+                android:textSize="12.5sp" />
+
+            <LinearLayout
+                android:id="@+id/normal_actions"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/view_toggle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_fm_view_toggle"
+                    android:orientation="horizontal"
+                    android:padding="2dp">
+
+                    <ImageView
+                        android:id="@+id/action_grid"
+                        style="@style/Widget.FmViewIcon"
+                        android:contentDescription="@string/cd_grid"
+                        android:src="@drawable/ic_fm_grid" />
+
+                    <ImageView
+                        android:id="@+id/action_list"
+                        style="@style/Widget.FmViewIcon"
+                        android:layout_marginStart="2dp"
+                        android:contentDescription="@string/cd_list"
+                        android:src="@drawable/ic_fm_list" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/action_sort"
+                    style="@style/Widget.FmToolbarIcon"
+                    android:layout_marginStart="6dp"
+                    android:contentDescription="@string/cd_sort"
+                    android:src="@drawable/ic_fm_sort" />
+
+                <ImageView
+                    android:id="@+id/action_new_folder"
+                    style="@style/Widget.FmToolbarIcon"
+                    android:layout_marginStart="2dp"
+                    android:contentDescription="@string/cd_new_folder"
+                    android:src="@drawable/ic_fm_folder_add" />
+
+                <ImageView
+                    android:id="@+id/action_paste"
+                    style="@style/Widget.FmToolbarIcon"
+                    android:layout_marginStart="2dp"
+                    android:contentDescription="@string/cd_paste"
+                    android:src="@drawable/ic_fm_paste" />
+
+                <ImageView
+                    android:id="@+id/action_select"
+                    style="@style/Widget.FmToolbarIcon"
+                    android:layout_marginStart="2dp"
+                    android:contentDescription="@string/cd_select"
+                    android:src="@drawable/ic_fm_select" />
+
+                <ImageView
+                    android:id="@+id/action_share"
+                    style="@style/Widget.FmToolbarIcon"
+                    android:layout_marginStart="2dp"
+                    android:contentDescription="@string/cd_share"
+                    android:src="@drawable/ic_fm_share" />
+
+                <ImageView
+                    android:id="@+id/action_more"
+                    style="@style/Widget.FmToolbarIcon"
+                    android:layout_marginStart="2dp"
+                    android:contentDescription="@string/cd_more"
+                    android:src="@drawable/ic_fm_more" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/selection_actions"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/selection_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:textColor="@color/fm_text_secondary"
+                    android:textSize="11.5sp" />
+
+                <TextView
+                    android:id="@+id/action_sel_copy"
+                    style="@style/Widget.FmChip"
+                    android:drawableStart="@drawable/ic_fm_copy"
+                    android:text="@string/menu_copy" />
+
+                <TextView
+                    android:id="@+id/action_sel_cut"
+                    style="@style/Widget.FmChip"
+                    android:drawableStart="@drawable/ic_fm_cut"
+                    android:text="@string/menu_cut" />
+
+                <TextView
+                    android:id="@+id/action_sel_delete"
+                    style="@style/Widget.FmChip"
+                    android:drawableStart="@drawable/ic_fm_delete"
+                    android:text="@string/menu_delete" />
+
+                <TextView
+                    android:id="@+id/action_sel_cancel"
+                    style="@style/Widget.FmChip"
+                    android:drawableStart="@drawable/ic_fm_cancel"
+                    android:text="@string/dialog_cancel" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/content_frame"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <LinearLayout
+                android:id="@+id/content_column"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:paddingStart="22dp"
+                android:paddingTop="17dp"
+                android:paddingEnd="22dp">
+
+                <LinearLayout
+                    android:id="@+id/list_header"
+                    android:layout_width="match_parent"
+                    android:layout_height="27dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:visibility="gone">
+
+                    <View
+                        android:layout_width="28dp"
+                        android:layout_height="match_parent" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="名称"
+                        android:textColor="@color/fm_text_tertiary"
+                        android:textSize="10sp" />
+
+                    <TextView
+                        android:layout_width="145dp"
+                        android:layout_height="wrap_content"
+                        android:text="修改日期"
+                        android:textColor="@color/fm_text_tertiary"
+                        android:textSize="10sp" />
+
+                    <TextView
+                        android:layout_width="85dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="end"
+                        android:text="大小"
+                        android:textColor="@color/fm_text_tertiary"
+                        android:textSize="10sp" />
+
+                    <TextView
+                        android:layout_width="65dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="7dp"
+                        android:text="类型"
+                        android:textColor="@color/fm_text_tertiary"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/file_grid"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clipChildren="true"
+                    android:clipToPadding="false"
+                    android:descendantFocusability="afterDescendants"
+                    android:focusable="true"
+                    android:paddingBottom="58dp"
+                    android:scrollbars="none" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/empty"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <com.local.filemanager.ui.IndeterminateRingView
+                    android:id="@+id/loading_ring"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_marginBottom="10dp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/empty_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/fm_text_tertiary"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/pathbar"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="15dp"
+                android:background="@drawable/bg_fm_path_pill"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="12dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="6dp" />
+        </FrameLayout>
+    </LinearLayout>
 </LinearLayout>

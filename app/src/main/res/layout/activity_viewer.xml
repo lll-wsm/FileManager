@@ -21,7 +21,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone"
-        app:surface_type="texture_view" />
+        app:surface_type="surface_view" />
 
     <ScrollView
         android:id="@+id/text_container"
@@ -90,5 +90,13 @@
         android:paddingBottom="8dp"
         android:textColor="#FFE6EAF0"
         android:textSize="13sp" />
+
+    <ProgressBar
+        android:id="@+id/viewer_progress"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
+        android:layout_gravity="center"
+        android:indeterminate="true"
+        android:indeterminateTint="#FF8AB4F8" />
 
 </FrameLayout>

@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FileManager · macOS 风格原型</title>
+<style>
+:root {
+  --content-bg: #ffffff;
+  --window-bg: #fbfbfa;
+  --sidebar-bg: #ececea;
+  --toolbar-bg: rgba(250, 250, 248, .88);
+  --text: #1d1d1f;
+  --text-secondary: #6e6e73;
+  --text-tertiary: #98989d;
+  --line: rgba(0, 0, 0, .09);
+  --hover: rgba(0, 0, 0, .05);
+  --selected: rgba(0, 0, 0, .085);
+  --accent: #0a84ff;
+  --accent-soft: rgba(10, 132, 255, .10);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  background: #d9d9d6;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.app {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  background: var(--window-bg);
+}
+
+/* ---------- 侧边栏 ---------- */
+
+.sidebar {
+  width: 420px;
+  flex: 0 0 420px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #f0f0ee 0%, #e9e9e7 100%);
+  border-right: 1px solid var(--line);
+  padding: 18px 16px 0;
+  overflow: hidden;
+}
+
+.side-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-bottom: 12px;
+}
+.side-scroll::-webkit-scrollbar { width: 0; }
+
+.side-title {
+  font-size: 21px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  padding: 26px 14px 8px;
+  letter-spacing: .01em;
+}
+
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  height: 58px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #2f2f31;
+  font-size: 28px;
+  font-family: inherit;
+  text-align: left;
+  cursor: default;
+  outline: none;
+  transition: background .12s ease, box-shadow .12s ease;
+}
+.side-item:hover { background: var(--hover); }
+.side-item.selected { background: var(--selected); }
+.side-item.focused {
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 3px var(--accent);
+}
+.side-item.disabled {
+  color: var(--text-tertiary);
+  opacity: .65;
+}
+.side-item .svg { width: 30px; height: 30px; flex: 0 0 30px; }
+.side-item .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-item .badge {
+  font-size: 18px;
+  color: var(--text-tertiary);
+  flex: 0 0 auto;
+}
+
+.side-footer {
+  padding: 16px 14px 22px;
+  border-top: 1px solid var(--line);
+  font-size: 19px;
+  color: var(--text-tertiary);
+}
+.usage-bar {
+  display: flex;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, .08);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+.usage-bar i {
+  display: block;
+  height: 100%;
+}
+.usage-text { display: flex; justify-content: space-between; }
+.usage-text .chev { color: var(--text-secondary); }
+
+/* ---------- 主区域 ---------- */
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: var(--content-bg);
+}
+
+.toolbar {
+  height: 92px;
+  flex: 0 0 92px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 26px 0 18px;
+  background: var(--toolbar-bg);
+  backdrop-filter: blur(24px);
+  border-bottom: 1px solid var(--line);
+  position: relative;
+  z-index: 5;
+}
+
+.nav-btns { display: flex; gap: 4px; }
+
+.icon-btn, .seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: #4b4b4d;
+  border-radius: 11px;
+  cursor: default;
+  outline: none;
+  font-family: inherit;
+  transition: background .12s ease, box-shadow .12s ease;
+}
+.icon-btn {
+  width: 56px;
+  height: 56px;
+}
+.icon-btn .svg { width: 28px; height: 28px; }
+.icon-btn:hover:not([disabled]) { background: var(--hover); }
+.icon-btn[disabled] { opacity: .3; }
+.icon-btn.focused, .seg-btn.focused {
+  background: #fff;
+  box-shadow: 0 0 0 3px var(--accent);
+  color: var(--accent);
+}
+
+.toolbar .title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 25px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  max-width: 560px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.toolbar .spacer { flex: 1; }
+
+.seg {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 3px;
+  gap: 3px;
+  background: rgba(255, 255, 255, .55);
+  margin-right: 4px;
+}
+.seg-btn {
+  width: 52px;
+  height: 46px;
+  border-radius: 10px;
+  color: #6b6b70;
+}
+.seg-btn .svg { width: 26px; height: 26px; }
+.seg-btn.active {
+  background: #fff;
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .14);
+}
+
+.search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 13px;
+  transition: background .15s ease, box-shadow .15s ease;
+}
+.search-wrap input {
+  width: 0;
+  opacity: 0;
+  border: none;
+  outline: none;
+  background: #fff;
+  border-radius: 10px;
+  height: 48px;
+  padding: 0;
+  font-size: 22px;
+  font-family: inherit;
+  color: var(--text);
+  transition: width .18s ease, opacity .18s ease, padding .18s ease;
+}
+.search-wrap.open {
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line);
+  padding-right: 6px;
+}
+.search-wrap.open input {
+  width: 250px;
+  opacity: 1;
+  padding: 0 14px;
+}
+
+/* ---------- 文件区域 ---------- */
+
+.content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 34px 44px 152px;
+  outline: none;
+}
+.content::-webkit-scrollbar { width: 14px; }
+.content::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, .18);
+  border-radius: 8px;
+  border: 4px solid #fff;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px 18px;
+  align-items: start;
+}
+
+.file-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 12px 18px;
+  border-radius: 16px;
+  cursor: default;
+  outline: none;
+  transition: background .12s ease, box-shadow .12s ease, transform .12s ease;
+}
+.file-item:hover { background: rgba(0, 0, 0, .035); }
+.file-item .icon {
+  width: 150px;
+  height: 150px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.file-item .icon .svg { width: 150px; height: 150px; }
+.file-item .label {
+  font-size: 28px;
+  line-height: 1.28;
+  text-align: center;
+  max-width: 250px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--text);
+}
+.file-item.focused {
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 4px var(--accent), 0 14px 34px rgba(10, 132, 255, .18);
+  transform: scale(1.03);
+}
+.file-item.focused .label { color: #0060c9; }
+
+/* 列表模式 */
+.list-head, .list-row {
+  display: grid;
+  grid-template-columns: 62px 1fr 290px 170px 130px;
+  align-items: center;
+  gap: 14px;
+  height: 78px;
+  padding: 0 18px;
+  border-radius: 12px;
+}
+.list-head {
+  height: 54px;
+  font-size: 20px;
+  color: var(--text-tertiary);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  position: sticky;
+  top: 0;
+  background: #fff;
+  z-index: 2;
+}
+.list-row { cursor: default; outline: none; transition: background .12s ease, box-shadow .12s ease; }
+.list-row:hover { background: rgba(0, 0, 0, .03); }
+.list-row .icon .svg { width: 44px; height: 44px; }
+.list-row .name {
+  font-size: 27px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-row .meta {
+  font-size: 22px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-row.focused {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+
+.empty {
+  margin: 130px auto 0;
+  text-align: center;
+  color: var(--text-tertiary);
+  font-size: 25px;
+}
+.empty .svg { width: 120px; height: 120px; margin-bottom: 16px; opacity: .7; }
+
+/* ---------- 底部路径栏 ---------- */
+
+.pathbar {
+  position: absolute;
+  left: 50%;
+  bottom: 30px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .82);
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, .10);
+  font-size: 23px;
+  white-space: nowrap;
+  z-index: 6;
+}
+.path-seg {
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 23px;
+  color: var(--text-secondary);
+  padding: 4px 10px;
+  border-radius: 9px;
+  cursor: default;
+  outline: none;
+}
+.path-seg:hover { background: var(--hover); }
+.path-seg.current { color: var(--text); font-weight: 600; }
+.path-seg.focused {
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 3px var(--accent);
+}
+.path-sep { color: var(--text-tertiary); font-size: 21px; padding: 0 2px; }
+
+/* ---------- 共享弹窗 ---------- */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 20, 22, .32);
+  backdrop-filter: blur(10px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+.modal-overlay.open { display: flex; }
+
+.modal {
+  width: 940px;
+  background: #fdfdfc;
+  border-radius: 26px;
+  box-shadow: 0 44px 120px rgba(0, 0, 0, .32);
+  overflow: hidden;
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 30px 34px 0;
+}
+.modal-head h2 { font-size: 34px; font-weight: 700; }
+.modal-close {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, .06);
+  color: var(--text-secondary);
+  font-size: 26px;
+  cursor: default;
+  outline: none;
+}
+.modal-close.focused { box-shadow: 0 0 0 3px var(--accent); background: #fff; }
+
+.share-body {
+  display: flex;
+  gap: 38px;
+  padding: 30px 34px 40px;
+}
+.qr-box {
+  flex: 0 0 288px;
+  height: 288px;
+  background: #fff;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.qr-box svg { width: 244px; height: 244px; }
+
+.share-info { flex: 1; min-width: 0; }
+.share-row {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  padding: 10px 0;
+  border-bottom: 1px dashed rgba(0, 0, 0, .07);
+}
+.share-row .k { font-size: 20px; color: var(--text-tertiary); width: 76px; flex: 0 0 76px; }
+.share-row .v { font-size: 26px; font-weight: 600; }
+.share-row .v.url { color: #0b6fd6; }
+.share-row .v.pin { font-size: 54px; letter-spacing: .18em; color: var(--accent); }
+.share-row .v.running { color: #28a745; }
+.share-hint {
+  font-size: 20px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  margin-top: 16px;
+}
+.modal-actions { display: flex; gap: 14px; margin-top: 24px; }
+.btn {
+  height: 56px;
+  padding: 0 26px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--text);
+  font-size: 23px;
+  font-family: inherit;
+  cursor: default;
+  outline: none;
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.focused { box-shadow: 0 0 0 3px var(--accent); }
+
+/* 轻提示 */
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 118px;
+  transform: translateX(-50%) translateY(6px);
+  background: rgba(255, 255, 255, .96);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 21px;
+  padding: 11px 22px;
+  border-radius: 999px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .14);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .18s ease, transform .18s ease;
+  z-index: 40;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+</style>
+</head>
+<body>
+
+<!-- 共享 SVG 渐变定义 -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <linearGradient id="g-folder" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8ed3fb"/>
+      <stop offset="1" stop-color="#3ba0e8"/>
+    </linearGradient>
+    <linearGradient id="g-folder-inner" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d9f0fe"/>
+      <stop offset="1" stop-color="#a7dcfb"/>
+    </linearGradient>
+    <linearGradient id="g-page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f4f4f6"/>
+    </linearGradient>
+  </defs>
+</svg>
+
+<div class="app">
+  <aside class="sidebar">
+    <div class="side-scroll" id="sideScroll">
+      <div class="side-title">个人收藏</div>
+      <button class="side-item" data-path="/下载" data-kind="download">
+        <span class="svg" data-icon="download"></span><span class="label">下载</span>
+      </button>
+      <button class="side-item" data-path="/文稿" data-kind="doc">
+        <span class="svg" data-icon="doc"></span><span class="label">文稿</span>
+      </button>
+      <button class="side-item" data-path="/图片" data-kind="image">
+        <span class="svg" data-icon="image"></span><span class="label">图片</span>
+      </button>
+      <button class="side-item" data-path="/影片" data-kind="video">
+        <span class="svg" data-icon="video"></span><span class="label">影片</span>
+      </button>
+      <button class="side-item" data-path="/音乐" data-kind="audio">
+        <span class="svg" data-icon="audio"></span><span class="label">音乐</span>
+      </button>
+      <button class="side-item" data-path="/桌面" data-kind="desktop">
+        <span class="svg" data-icon="desktop"></span><span class="label">桌面</span>
+      </button>
+
+      <div class="side-title">位置</div>
+      <button class="side-item" data-path="/" data-kind="drive">
+        <span class="svg" data-icon="drive"></span><span class="label">内部存储</span>
+      </button>
+      <div class="side-item disabled" data-kind="usb">
+        <span class="svg" data-icon="usb"></span><span class="label">外接存储</span>
+        <span class="badge">未连接</span>
+      </div>
+
+      <div class="side-title">共享</div>
+      <button class="side-item" id="shareEntry" data-kind="share">
+        <span class="svg" data-icon="share"></span><span class="label">局域网共享</span>
+      </button>
+    </div>
+    <div class="side-footer">
+      <div class="usage-bar">
+        <i style="width:69%;background:#3b82c4"></i>
+        <i style="width:16%;background:#2e9e5b"></i>
+        <i style="width:11%;background:#d97706"></i>
+        <i style="width:4%;background:#7c4dbe"></i>
+      </div>
+      <div class="usage-text"><span>已用 7.6 GB / 共 54.2 GB</span><span class="chev">›</span></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="toolbar">
+      <div class="nav-btns">
+        <button class="icon-btn" id="btnBack" title="返回上一级">
+          <span class="svg" data-icon="chev-left"></span>
+        </button>
+        <button class="icon-btn" id="btnForward" title="前进" disabled>
+          <span class="svg" data-icon="chev-right"></span>
+        </button>
+      </div>
+
+      <div class="title" id="title">内部存储</div>
+      <div class="spacer"></div>
+
+      <div class="seg" id="viewToggle">
+        <button class="seg-btn active" data-view="grid" title="图标视图">
+          <span class="svg" data-icon="grid"></span>
+        </button>
+        <button class="seg-btn" data-view="list" title="列表视图">
+          <span class="svg" data-icon="list"></span>
+        </button>
+      </div>
+
+      <button class="icon-btn" id="btnSort" title="排序（点击切换）">
+        <span class="svg" data-icon="sort"></span>
+      </button>
+      <button class="icon-btn" id="btnNewFolder" title="新建文件夹">
+        <span class="svg" data-icon="folder-plus"></span>
+      </button>
+      <button class="icon-btn" id="btnSelect" title="选择">
+        <span class="svg" data-icon="check-square"></span>
+      </button>
+      <button class="icon-btn" id="btnShare" title="局域网共享">
+        <span class="svg" data-icon="share"></span>
+      </button>
+
+      <div class="search-wrap" id="searchWrap">
+        <button class="icon-btn" id="btnSearch" title="搜索">
+          <span class="svg" data-icon="search"></span>
+        </button>
+        <input id="searchInput" placeholder="搜索当前目录" spellcheck="false">
+      </div>
+    </header>
+
+    <section class="content" id="content"></section>
+
+    <div class="toast" id="toast"></div>
+    <footer class="pathbar" id="pathbar"></footer>
+  </main>
+</div>
+
+<!-- 共享弹窗 -->
+<div class="modal-overlay" id="shareModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>局域网共享</h2>
+      <button class="modal-close" id="closeShare">×</button>
+    </div>
+    <div class="share-body">
+      <div class="qr-box" id="qrBox"></div>
+      <div class="share-info">
+        <div class="share-row"><span class="k">状态</span><span class="v running">运行中</span></div>
+        <div class="share-row"><span class="k">地址</span><span class="v url">http://192.168.3.96:8080</span></div>
+        <div class="share-row"><span class="k">PIN</span><span class="v pin">4498</span></div>
+        <p class="share-hint">在手机或电脑浏览器打开上面的地址，输入 PIN 即可浏览、下载和上传电视上的文件。</p>
+        <div class="modal-actions">
+          <button class="btn primary" id="btnStopShare">停止共享</button>
+          <button class="btn" id="btnRefreshPin">刷新 PIN</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ------------------------------------------------------------------ */
+/* SVG 图标                                                            */
+/* ------------------------------------------------------------------ */
+
+const ICON = {
+  'chev-left': '<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  'chev-right': '<path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  'grid': '<rect x="4" y="4" width="6.5" height="6.5" rx="1.2" fill="currentColor"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2" fill="currentColor"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2" fill="currentColor"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2" fill="currentColor"/>',
+  'list': '<path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  'sort': '<path d="M8 4v14M8 18l-3.2-3.6M8 18l3.2-3.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 20V6M16 6l-3.2 3.6M16 6l3.2 3.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  'folder-plus': '<path d="M3.5 7.2a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8.6a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 11v5M9.5 13.5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  'check-square': '<rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.4 12.2l2.5 2.5 4.7-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  'share': '<path d="M12 3v11M12 3L8 7M12 3l4 4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 12v6.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
+  'search': '<circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 15l4.2 4.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  'download': '<path d="M12 4v10M12 14l-3.6-3.6M12 14l3.6-3.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 16v2.5a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5V16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
+  'doc': '<path d="M7 3.5h6.5L19 9v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 20V5a1.5 1.5 0 0 1 1-1.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.5 3.5V9H19M9 13h6M9 16.5h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  'image': '<rect x="4" y="5" width="16" height="14" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9.2" cy="9.6" r="1.6" fill="currentColor"/><path d="M5 17l4.4-4.6 3.2 3.2 2.6-2.8L19.5 17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  'video': '<rect x="4" y="6" width="16" height="12" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 9.6l4.6 2.4-4.6 2.4V9.6z" fill="currentColor"/>',
+  'audio': '<path d="M9.5 18V7.5l8-1.5v9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7.4" cy="18" r="2.4" fill="currentColor"/><circle cx="15.4" cy="15" r="2.4" fill="currentColor"/>',
+  'desktop': '<rect x="3.5" y="5.5" width="17" height="11" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 20h6M12 16.5V20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  'drive': '<rect x="3.5" y="6.5" width="17" height="11" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7.4" cy="12" r="1" fill="currentColor"/><path d="M12 12h5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  'usb': '<rect x="4" y="8" width="16" height="9" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 8V6.2A1.2 1.2 0 0 1 9.2 5h5.6A1.2 1.2 0 0 1 16 6.2V8M8 13h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
+};
+
+/* 文件类型图标：统一浅色页面 + 类型角标 */
+function pageIcon(type) {
+  const emblem = {
+    image: '<rect x="27" y="38" width="42" height="30" rx="3" fill="#eaf6ff" stroke="#a9cfe8" stroke-width="1.6"/><circle cx="38" cy="49" r="4" fill="#f5b73d"/><path d="M30 64l12-11 8 7 6-5 10 9" fill="none" stroke="#5aa8d8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    video: '<rect x="27" y="38" width="42" height="30" rx="3" fill="#eaf6ff" stroke="#a9cfe8" stroke-width="1.6"/><path d="M41 46l16 8-16 8V46z" fill="#3ba0e8"/>',
+    audio: '<path d="M41 62V44l20-4v16" fill="none" stroke="#3ba0e8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="38" cy="62" r="4.4" fill="#3ba0e8"/><circle cx="58" cy="56" r="4.4" fill="#3ba0e8"/>',
+    archive: '<rect x="28" y="38" width="40" height="30" rx="3" fill="#eef0f4" stroke="#c3c7d1" stroke-width="1.6"/><path d="M44 38v22M52 38v22" stroke="#9aa0ab" stroke-width="1.6"/><circle cx="48" cy="45" r="2.2" fill="#9aa0ab"/>',
+    code: '<path d="M38 46l-8 8 8 8M58 46l8 8-8 8" fill="none" stroke="#8b8f98" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    doc: '<path d="M34 42h20a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H34a4 4 0 0 1-4-4V46a4 4 0 0 1 4-4z" fill="#f2f6fb" stroke="#b8c6d6" stroke-width="1.6"/><path d="M36 50h20M36 55h15" stroke="#9fb2c6" stroke-width="2.4" stroke-linecap="round"/>'
+  }[type] || '';
+  return `<svg viewBox="0 0 96 96" class="svg">
+    <path d="M25 8h33l15 15v57a8 8 0 0 1-8 8H25a8 8 0 0 1-8-8V16a8 8 0 0 1 8-8z" fill="url(#g-page)" stroke="#d5d5da" stroke-width="1.6"/>
+    <path d="M58 8v15h15" fill="#f0f0f2" stroke="#d5d5da" stroke-width="1.6" stroke-linejoin="round"/>
+    ${emblem}
+  </svg>`;
+}
+
+function folderIcon() {
+  return `<svg viewBox="0 0 96 80" class="svg">
+    <path d="M8 19a6 6 0 0 1 6-6h20a6 6 0 0 1 4.8 2.4L42 19h40a6 6 0 0 1 6 6v39a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6V19z" fill="url(#g-folder)"/>
+    <path d="M14 30a5 5 0 0 1 5-5h58a5 5 0 0 1 5 5v30a5 5 0 0 1-5 5H19a5 5 0 0 1-5-5V30z" fill="url(#g-folder-inner)" opacity=".72"/>
+    <path d="M8 19a6 6 0 0 1 6-6h20a6 6 0 0 1 4.8 2.4L42 19h40a6 6 0 0 1 6 6v3H8v-9z" fill="#ffffff" opacity=".18"/>
+  </svg>`;
+}
+
+function iconFor(item) {
+  if (item.type === 'folder') return folderIcon();
+  return pageIcon(item.type);
+}
+
+/* ------------------------------------------------------------------ */
+/* 演示数据                                                            */
+/* ------------------------------------------------------------------ */
+
+const FS = {
+  '/': { name: '内部存储', items: [
+    { name: '公共', type: 'folder', date: '2026-11-02 18:20' },
+    { name: '图片', type: 'folder', date: '2026-10-30 16:22' },
+    { name: '文稿', type: 'folder', date: '2026-11-01 14:52' },
+    { name: '下载', type: 'folder', date: '2026-11-02 21:40' },
+    { name: '项目', type: 'folder', date: '2026-10-18 10:04' },
+    { name: '音乐', type: 'folder', date: '2026-09-30 19:12' },
+    { name: '影片', type: 'folder', date: '2026-10-25 20:10' },
+    { name: '桌面', type: 'folder', date: '2026-11-03 09:15' },
+    { name: 'tv-theme-macro', type: 'folder', date: '2026-09-08 22:41' },
+    { name: 'tvbox-config', type: 'folder', date: '2026-10-06 12:30' },
+    { name: 'skills-lock.json', type: 'code', size: '4 KB', date: '2026-11-03' }
+  ]},
+  '/下载': { name: '下载', items: [
+    { name: '电影合集.mp4', type: 'video', size: '1.2 GB', date: '2026-11-02 21:40' },
+    { name: '壁纸.png', type: 'image', size: '8.4 MB', date: '2026-10-28 09:12' },
+    { name: '安装包.apk', type: 'archive', size: '86 MB', date: '2026-10-20 18:03' },
+    { name: '说明书.pdf', type: 'doc', size: '2.1 MB', date: '2026-10-12 11:26' },
+    { name: '字幕', type: 'folder', date: '2026-11-02 21:35' }
+  ]},
+  '/图片': { name: '图片', items: [
+    { name: '风景.jpg', type: 'image', size: '12.8 MB', date: '2026-10-30 16:22', tag: 'red' },
+    { name: '截图 2026-11-02.png', type: 'image', size: '3.6 MB', date: '2026-11-02 10:05' },
+    { name: '旅行', type: 'folder', date: '2026-08-12 15:20' }
+  ]},
+  '/文稿': { name: '文稿', items: [
+    { name: '需求说明.md', type: 'doc', size: '18 KB', date: '2026-11-01 14:52' },
+    { name: '设计稿.png', type: 'image', size: '6.2 MB', date: '2026-10-31 09:30' }
+  ]},
+  '/影片': { name: '影片', items: [
+    { name: '纪录片.mp4', type: 'video', size: '2.4 GB', date: '2026-10-25 20:10', tag: 'green' },
+    { name: '旅行记录.mov', type: 'video', size: '860 MB', date: '2026-10-18 08:44' }
+  ]},
+  '/音乐': { name: '音乐', items: [
+    { name: '轻音乐', type: 'folder', date: '2026-09-30 19:12' },
+    { name: '钢琴曲.mp3', type: 'audio', size: '9.8 MB', date: '2026-09-30 19:12' }
+  ]},
+  '/公共': { name: '公共', items: [] },
+  '/项目': { name: '项目', items: [] },
+  '/桌面': { name: '桌面', items: [] },
+  '/tv-theme-macro': { name: 'tv-theme-macro', items: [] },
+  '/tvbox-config': { name: 'tvbox-config', items: [] },
+  '/下载/字幕': { name: '字幕', items: [
+    { name: '第 1 集.srt', type: 'doc', size: '42 KB', date: '2026-11-02 21:35' }
+  ]},
+  '/图片/旅行': { name: '旅行', items: [
+    { name: 'IMG_0421.jpg', type: 'image', size: '10.4 MB', date: '2026-08-12 15:20' }
+  ]},
+  '/音乐/轻音乐': { name: '轻音乐', items: [] }
+};
+
+/* ------------------------------------------------------------------ */
+/* 状态与渲染                                                          */
+/* ------------------------------------------------------------------ */
+
+const state = {
+  path: '/',
+  view: 'grid',
+  sort: 0,          // 0 名称↑ 1 名称↓ 2 大小↓ 3 日期↓
+  search: '',
+  modal: false
+};
+
+const SORT_LABELS = ['名称 ↑', '名称 ↓', '大小 ↓', '日期 ↓'];
+const contentEl = document.getElementById('content');
+const pathbarEl = document.getElementById('pathbar');
+const titleEl = document.getElementById('title');
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+
+function currentDir() {
+  return FS[state.path] || { name: '内部存储', items: [] };
+}
+
+function sortedItems() {
+  let items = [...currentDir().items];
+  if (state.search) {
+    const q = state.search.toLowerCase();
+    items = items.filter(i => i.name.toLowerCase().includes(q));
+  }
+
+  const [key, desc] = [[0, false], [0, true], [2, true], [3, true]][state.sort];
+  items.sort((a, b) => {
+    if (a.type === 'folder' && b.type !== 'folder') return -1;
+    if (b.type === 'folder' && a.type !== 'folder') return 1;
+    let cmp = 0;
+    if (key === 0) cmp = a.name.localeCompare(b.name, 'zh');
+    else if (key === 2) cmp = parseSize(a.size) - parseSize(b.size);
+    else cmp = (a.date || '').localeCompare(b.date || '');
+    return desc ? -cmp : cmp;
+  });
+  return items;
+}
+
+function parseSize(text) {
+  if (!text) return 0;
+  const m = text.match(/([\d.]+)\s*(KB|MB|GB|B)/i);
+  if (!m) return 0;
+  const n = parseFloat(m[1]);
+  return n * { B: 1, KB: 1024, MB: 1048576, GB: 1073741824 }[m[2].toUpperCase()];
+}
+
+function render() {
+  document.querySelectorAll('.side-item').forEach(el => {
+    const isSelected = el.dataset.path !== undefined && el.dataset.path === state.path;
+    el.classList.toggle('selected', isSelected);
+  });
+
+  titleEl.textContent = currentDir().name;
+  document.getElementById('btnBack').disabled = state.path === '/';
+  document.querySelectorAll('.seg-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === state.view);
+  });
+
+  renderContent();
+  renderPathbar();
+  restoreFocus();
+}
+
+function renderContent() {
+  const items = sortedItems();
+  contentEl.innerHTML = '';
+  contentEl.classList.toggle('list-mode', state.view === 'list');
+
+  if (items.length === 0) {
+    contentEl.innerHTML = `<div class="empty">
+      <svg viewBox="0 0 96 80" class="svg">${folderIcon().replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>
+      <div>这个文件夹是空的</div>
+    </div>`;
+    return;
+  }
+
+  if (state.view === 'list') {
+    const head = document.createElement('div');
+    head.className = 'list-head';
+    head.innerHTML = '<span></span><span>名称</span><span>修改日期</span><span>大小</span><span>类型</span>';
+    contentEl.appendChild(head);
+    items.forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'list-row';
+      row.dataset.name = item.name;
+      row.dataset.type = item.type;
+      row.innerHTML = `
+        <span class="icon">${iconFor(item)}</span>
+        <span class="name">${escapeHtml(item.name)}</span>
+        <span class="meta">${item.date || '—'}</span>
+        <span class="meta">${item.size || '—'}</span>
+        <span class="meta">${typeLabel(item)}</span>`;
+      bindItem(row, item);
+      contentEl.appendChild(row);
+    });
+    return;
+  }
+
+  const grid = document.createElement('div');
+  grid.className = 'grid';
+  items.forEach(item => {
+    const cell = document.createElement('div');
+    cell.className = 'file-item';
+    cell.dataset.name = item.name;
+    cell.dataset.type = item.type;
+    cell.innerHTML = `<span class="icon">${iconFor(item)}</span>
+      <span class="label">${escapeHtml(item.name)}</span>`;
+    bindItem(cell, item);
+    grid.appendChild(cell);
+  });
+  contentEl.appendChild(grid);
+}
+
+function bindItem(el, item) {
+  el.addEventListener('click', () => activateItem(item));
+  el.addEventListener('pointerenter', () => setFocus(el));
+}
+
+function activateItem(item) {
+  if (item.type === 'folder') {
+    const next = state.path === '/' ? '/' + item.name : state.path + '/' + item.name;
+    if (FS[next]) {
+      state.path = next;
+      state.search = '';
+      closeSearch();
+      render();
+    } else {
+      toast('原型中未提供该目录的演示内容');
+    }
+  } else {
+    toast(`选择：${item.name}`);
+  }
+}
+
+function typeLabel(item) {
+  return {
+    folder: '文件夹', image: '图片', video: '视频', audio: '音频',
+    doc: '文稿', archive: '压缩包', code: 'JSON'
+  }[item.type] || '文件';
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function renderPathbar() {
+  const parts = state.path === '/' ? [] : state.path.slice(1).split('/');
+  const segments = [{ name: '内部存储', path: '/' }];
+  let acc = '';
+  parts.forEach(p => { acc += '/' + p; segments.push({ name: p, path: acc }); });
+
+  pathbarEl.innerHTML = '';
+  segments.forEach((seg, i) => {
+    if (i > 0) {
+      const sep = document.createElement('span');
+      sep.className = 'path-sep';
+      sep.textContent = '›';
+      pathbarEl.appendChild(sep);
+    }
+    const btn = document.createElement('button');
+    btn.className = 'path-seg' + (i === segments.length - 1 ? ' current' : '');
+    btn.textContent = seg.name;
+    btn.addEventListener('click', () => {
+      state.path = seg.path;
+      state.search = '';
+      closeSearch();
+      render();
+      focusContentFirst();
+    });
+    btn.addEventListener('pointerenter', () => setFocus(btn));
+    pathbarEl.appendChild(btn);
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* 焦点（遥控器 / 键盘）                                                */
+/* ------------------------------------------------------------------ */
+
+const FOCUSABLE = '.side-item:not(.disabled), .icon-btn:not([disabled]), .seg-btn, .file-item, .list-row, .path-seg, .modal-close, .btn';
+
+function focusables() {
+  return [...document.querySelectorAll(FOCUSABLE)].filter(el =>
+    el.offsetParent !== null && !el.disabled &&
+    (state.modal ? !!el.closest('.modal') : !el.closest('.modal'))
+  );
+}
+
+function setFocus(el) {
+  if (!el) return;
+  document.querySelectorAll('.focused').forEach(n => n.classList.remove('focused'));
+  el.classList.add('focused');
+  el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function currentFocus() {
+  return document.querySelector('.focused');
+}
+
+function groupOf(el) {
+  if (el.closest('.modal')) return 'modal';
+  if (el.closest('.toolbar')) return 'toolbar';
+  if (el.closest('.sidebar')) return 'sidebar';
+  if (el.closest('.pathbar')) return 'pathbar';
+  return 'content';
+}
+
+function contentItems() {
+  return focusables().filter(el =>
+    groupOf(el) === 'content' &&
+    (el.classList.contains('file-item') || el.classList.contains('list-row'))
+  );
+}
+
+function focusContentFirst() {
+  const first = contentEl.querySelector('.file-item, .list-row');
+  if (first) setFocus(first);
+}
+
+function restoreFocus() {
+  if (!currentFocus() || !document.body.contains(currentFocus())) {
+    focusContentFirst();
+  }
+}
+
+function nearestByAxis(list, target, axis) {
+  let best = null;
+  let bestDist = Infinity;
+  list.forEach(el => {
+    const r = el.getBoundingClientRect();
+    const d = Math.abs(r[axis] - target);
+    if (d < bestDist) { bestDist = d; best = el; }
+  });
+  return best;
+}
+
+function sidebarCurrent() {
+  const side = focusables().filter(el => groupOf(el) === 'sidebar');
+  return side.find(el => el.classList.contains('selected')) || side[0];
+}
+
+function moveFocus(direction) {
+  const cur = currentFocus();
+  const all = focusables();
+  if (!cur || !document.body.contains(cur)) {
+    const first = contentItems()[0] || all[0];
+    if (first) setFocus(first);
+    return;
+  }
+
+  const group = groupOf(cur);
+  const rect = cur.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+
+  if (group === 'toolbar') {
+    const bar = all.filter(el => groupOf(el) === 'toolbar');
+    bar.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+    const i = bar.indexOf(cur);
+    if (direction === 'left' && i > 0) return setFocus(bar[i - 1]);
+    if (direction === 'right' && i < bar.length - 1) return setFocus(bar[i + 1]);
+    if (direction === 'down') {
+      const items = contentItems();
+      return setFocus(nearestByAxis(items, cx, 'left'));
+    }
+    return;
+  }
+
+  if (group === 'sidebar') {
+    if (direction === 'right') {
+      const items = contentItems();
+      return setFocus(items.length ? nearestByAxis(items, cy, 'top') : null);
+    }
+    const side = all.filter(el => groupOf(el) === 'sidebar');
+    side.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+    const i = side.indexOf(cur);
+    if (direction === 'up' && i > 0) return setFocus(side[i - 1]);
+    if (direction === 'down' && i < side.length - 1) return setFocus(side[i + 1]);
+    return;
+  }
+
+  if (group === 'content') {
+    const items = contentItems();
+    if (direction === 'up') {
+      const minTop = Math.min(...items.map(el => el.getBoundingClientRect().top));
+      if (Math.abs(rect.top - minTop) < rect.height * 0.6) {
+        const bar = all.filter(el => groupOf(el) === 'toolbar');
+        return setFocus(nearestByAxis(bar, cx, 'left'));
+      }
+    }
+    if (direction === 'left') {
+      const minLeft = Math.min(...items.map(el => el.getBoundingClientRect().left));
+      if (Math.abs(rect.left - minLeft) < rect.width * 0.5) {
+        return setFocus(sidebarCurrent());
+      }
+    }
+    if (direction === 'down') {
+      const maxTop = Math.max(...items.map(el => el.getBoundingClientRect().top));
+      if (Math.abs(rect.top - maxTop) < rect.height * 0.6) return;
+    }
+    return moveFocusWithin(items, direction, rect);
+  }
+
+  if (group === 'pathbar') {
+    const segs = all.filter(el => groupOf(el) === 'pathbar');
+    if (direction === 'left' || direction === 'right') {
+      const i = segs.indexOf(cur);
+      if (direction === 'left' && i > 0) return setFocus(segs[i - 1]);
+      if (direction === 'right' && i < segs.length - 1) return setFocus(segs[i + 1]);
+      return;
+    }
+    if (direction === 'up') {
+      return setFocus(nearestByAxis(contentItems(), cx, 'left'));
+    }
+    return;
+  }
+
+  if (group === 'modal') {
+    const pool = all.filter(el => groupOf(el) === 'modal');
+    return moveFocusWithin(pool, direction, rect);
+  }
+}
+
+function moveFocusWithin(list, direction, rect) {
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  let best = null;
+  let bestScore = Infinity;
+  for (const el of list) {
+    if (el === currentFocus()) continue;
+    const b = el.getBoundingClientRect();
+    const ex = b.left + b.width / 2;
+    const ey = b.top + b.height / 2;
+    const dx = ex - cx;
+    const dy = ey - cy;
+    let primary, secondary;
+    if (direction === 'up') {
+      if (dy > -6) continue;
+      primary = -dy; secondary = Math.abs(dx);
+    } else if (direction === 'down') {
+      if (dy < 6) continue;
+      primary = dy; secondary = Math.abs(dx);
+    } else if (direction === 'left') {
+      if (dx > -6) continue;
+      primary = -dx; secondary = Math.abs(dy);
+    } else {
+      if (dx < 6) continue;
+      primary = dx; secondary = Math.abs(dy);
+    }
+    const score = primary + secondary * 1.7;
+    if (score < bestScore) { bestScore = score; best = el; }
+  }
+  if (best) setFocus(best);
+}
+
+document.addEventListener('keydown', (e) => {
+  const typing = e.target && e.target.tagName === 'INPUT';
+
+  if (e.key === 'Escape') {
+    if (state.modal) { closeShare(); return; }
+    if (typing) { closeSearch(); return; }
+    return;
+  }
+  if (typing) return;
+
+  const moves = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+  if (moves[e.key]) {
+    e.preventDefault();
+    moveFocus(moves[e.key]);
+    return;
+  }
+  if (e.key === 'Enter' || e.key === ' ') {
+    const cur = currentFocus();
+    if (cur) { e.preventDefault(); cur.click(); }
+    return;
+  }
+  if (e.key === 'Backspace') {
+    e.preventDefault();
+    goBack();
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* 交互                                                                */
+/* ------------------------------------------------------------------ */
+
+document.querySelectorAll('.side-item[data-path]').forEach(el => {
+  el.addEventListener('click', () => {
+    state.path = el.dataset.path;
+    state.search = '';
+    closeSearch();
+    render();
+    focusContentFirst();
+  });
+  el.addEventListener('pointerenter', () => setFocus(el));
+});
+
+document.querySelectorAll('.side-item:not([data-path])').forEach(el => {
+  el.addEventListener('pointerenter', () => setFocus(el));
+});
+
+document.getElementById('shareEntry').addEventListener('click', openShare);
+
+document.querySelectorAll('.icon-btn, .seg-btn, .modal-close, .btn').forEach(el => {
+  el.addEventListener('pointerenter', () => setFocus(el));
+});
+
+document.getElementById('btnBack').addEventListener('click', goBack);
+document.getElementById('btnForward').addEventListener('click', () => toast('原型未实现前进历史'));
+
+document.querySelectorAll('.seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.view = btn.dataset.view;
+    render();
+    focusContentFirst();
+  });
+});
+
+document.getElementById('btnSort').addEventListener('click', () => {
+  state.sort = (state.sort + 1) % 4;
+  render();
+  toast('排序：' + SORT_LABELS[state.sort]);
+});
+
+document.getElementById('btnNewFolder').addEventListener('click', () => toast('新建文件夹（原型演示）'));
+document.getElementById('btnSelect').addEventListener('click', () => toast('多选模式（原型演示）'));
+document.getElementById('btnShare').addEventListener('click', openShare);
+document.getElementById('shareEntry').addEventListener('pointerenter', () => setFocus(document.getElementById('shareEntry')));
+
+const searchWrap = document.getElementById('searchWrap');
+const searchInput = document.getElementById('searchInput');
+document.getElementById('btnSearch').addEventListener('click', () => {
+  searchWrap.classList.add('open');
+  searchInput.focus();
+});
+searchInput.addEventListener('input', () => {
+  state.search = searchInput.value.trim();
+  render();
+});
+searchInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeSearch();
+});
+
+function closeSearch() {
+  searchWrap.classList.remove('open');
+  searchInput.value = '';
+  state.search = '';
+}
+
+function goBack() {
+  if (state.path === '/') return;
+  const cut = state.path.lastIndexOf('/');
+  state.path = cut <= 0 ? '/' : state.path.slice(0, cut);
+  state.search = '';
+  closeSearch();
+  render();
+  focusContentFirst();
+}
+
+/* 共享弹窗 */
+const shareModal = document.getElementById('shareModal');
+function openShare() {
+  state.modal = true;
+  shareModal.classList.add('open');
+  setTimeout(() => {
+    const first = shareModal.querySelector('.modal-close');
+    if (first) setFocus(first);
+  }, 60);
+}
+function closeShare() {
+  state.modal = false;
+  shareModal.classList.remove('open');
+  focusContentFirst();
+}
+document.getElementById('closeShare').addEventListener('click', closeShare);
+document.getElementById('btnStopShare').addEventListener('click', () => toast('停止共享（原型演示）'));
+document.getElementById('btnRefreshPin').addEventListener('click', () => toast('刷新 PIN（原型演示）'));
+shareModal.addEventListener('click', (e) => { if (e.target === shareModal) closeShare(); });
+
+/* 模拟二维码 */
+function buildQr() {
+  const N = 25;
+  let seed = 20261104;
+  const rand = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
+  const finder = (x, y, out) => {
+    out.push(`<rect x="${x}" y="${y}" width="7" height="7" fill="#111"/>`);
+    out.push(`<rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/>`);
+    out.push(`<rect x="${x + 2}" y="${y + 2}" width="3" height="3" fill="#111"/>`);
+  };
+  const rects = [];
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const inFinder = (x < 8 && y < 8) || (x > N - 9 && y < 8) || (x < 8 && y > N - 9);
+      if (inFinder) continue;
+      if (rand() > 0.52) rects.push(`<rect x="${x}" y="${y}" width="1" height="1" fill="#111"/>`);
+    }
+  }
+  finder(1, 1, rects);
+  finder(N - 8, 1, rects);
+  finder(1, N - 8, rects);
+  document.getElementById('qrBox').innerHTML =
+    `<svg viewBox="0 0 ${N} ${N}" shape-rendering="crispEdges">${rects.join('')}</svg>`;
+}
+
+/* 轻提示 */
+function toast(text) {
+  toastEl.textContent = text;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1600);
+}
+
+/* 图标注入 */
+document.querySelectorAll('[data-icon]').forEach(el => {
+  el.innerHTML = `<svg viewBox="0 0 24 24" class="svg">${ICON[el.dataset.icon] || ''}</svg>`;
+});
+
+/* 启动 */
+buildQr();
+render();
+setTimeout(() => focusContentFirst(), 80);
+</script>
+</body>
+</html>

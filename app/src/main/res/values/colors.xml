@@ -10,6 +10,39 @@
     <color name="chip_idle">#FF161C24</color>
     <color name="chip_focus">#FF22303F</color>
     <color name="chip_selected">#FF4C9AFF</color>
+    <color name="chip_selected_focus">#FF69B1FF</color>
     <color name="chip_selected_text">#FF08121F</color>
     <color name="thumb_bg">#FF0D1219</color>
+    <color name="badge_bg">#B3000000</color>
+    <color name="pill_stroke">#26FFFFFF</color>
+
+    <!-- macOS Finder 风格浅色主题 -->
+    <color name="fm_bg">#FFFFFFFF</color>
+    <color name="fm_sidebar_top">#FFF2F2F0</color>
+    <color name="fm_sidebar_bottom">#FFE9E9E7</color>
+    <color name="fm_toolbar_bg">#FFF8F8F6</color>
+    <color name="fm_line">#FFE6E6E4</color>
+    <color name="fm_text">#FF1D1D1F</color>
+    <color name="fm_text_secondary">#FF6E6E73</color>
+    <color name="fm_text_tertiary">#FF98989D</color>
+    <color name="fm_accent">#FF0A84FF</color>
+    <color name="fm_accent_soft">#1F0A84FF</color>
+    <color name="fm_accent_dark">#FF0060C9</color>
+    <color name="fm_selected">#FFDBDBD9</color>
+    <color name="fm_hover">#0D000000</color>
+    <color name="fm_card_bg">#FFFFFFFF</color>
+    <color name="fm_dim">#52000000</color>
+    <color name="fm_danger">#FFFF453A</color>
+    <color name="fm_success">#FF28A745</color>
+    <color name="fm_icon_tint">#FF3A3A3C</color>
+
+    <!-- 存储占用分布配色 -->
+    <color name="fm_seg_1">#FF3B82C4</color>
+    <color name="fm_seg_2">#FF2E9E5B</color>
+    <color name="fm_seg_3">#FFD97706</color>
+    <color name="fm_seg_4">#FF7C4DBE</color>
+    <color name="fm_seg_5">#FF0E7490</color>
+    <color name="fm_seg_6">#FFC2386B</color>
+    <color name="fm_seg_7">#FF4F46E5</color>
+    <color name="fm_seg_8">#FF6B7280</color>
 </resources>
