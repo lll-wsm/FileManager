@@ -9,3 +9,4 @@ local.properties
 .externalNativeBuild/
 .cxx/
 .DS_Store
+.commandcode/
