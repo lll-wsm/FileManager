@@ -146,4 +146,15 @@
     <string name="cd_storage_back">上一级</string>
     <string name="cd_storage_refresh">重新扫描</string>
     <string name="cd_storage_close">关闭</string>
+
+    <!-- 播放器 OSD 提示 -->
+    <string name="player_paused">已暂停</string>
+    <string name="player_playing">继续播放</string>
+    <string name="player_seek_forward">快进 %1$d 秒</string>
+    <string name="player_seek_backward">快退 %1$d 秒</string>
+    <string name="player_osd_hint">确认键 播放/暂停　·　左右键 快进/快退　·　菜单/上下键 显示或隐藏进度条</string>
+    <string name="menu_open_external">用系统播放器打开</string>
+    <string name="view_player_builtin">播放方式：内置播放器</string>
+    <string name="view_player_external">播放方式：系统播放器</string>
+    <string name="no_external_player">未找到可用的系统播放器</string>
 </resources>

@@ -18,6 +18,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            ndk {
+                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -43,9 +46,12 @@ android {
 dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.activity:activity-ktx:1.9.3")
+    // 覆盖 libvlc-all 传递引入的旧版 fragment，满足 ActivityResult Lint 检查
+    implementation("androidx.fragment:fragment:1.8.5")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
+    implementation("org.videolan.android:libvlc-all:3.6.0")
 
     // 局域网文件共享（HTTP + WebSocket 单端口服务）
     implementation("org.nanohttpd:nanohttpd:2.3.1")

@@ -74,4 +74,38 @@ class LocalFsProviderTest {
         val file = entries.first { it.name == "beta.txt" }
         assertTrue(file.lastModified > 0L)
     }
+
+    @Test
+    fun `listBatched emits all entries in batches and supports cancellation`() {
+        for (i in 1..95) {
+            File(root, "file_%03d.txt".format(i)).writeText("v")
+        }
+        val batches = ArrayList<List<FsEntry>>()
+        var lastCount = 0
+        val ok = provider.listBatched(
+            path = root.absolutePath,
+            firstBatchSize = 20,
+            batchSize = 30
+        ) { batch, isLast ->
+            batches.add(batch)
+            if (isLast) lastCount++
+        }
+        assertTrue(ok)
+        assertEquals(1, lastCount)
+        assertTrue(batches.size > 1)
+        assertEquals(20, batches.first().size)
+        assertEquals(99, batches.sumOf { it.size })
+
+        var cancelledBatches = 0
+        val aborted = provider.listBatched(
+            path = root.absolutePath,
+            firstBatchSize = 20,
+            batchSize = 30,
+            cancelled = { cancelledBatches >= 1 }
+        ) { _, _ ->
+            cancelledBatches++
+        }
+        assertTrue(!aborted)
+        assertEquals(1, cancelledBatches)
+    }
 }

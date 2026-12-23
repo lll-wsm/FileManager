@@ -59,11 +59,8 @@ object ThumbnailLoader {
         view.alpha = 1f
         view.tag = path
 
-        val file = File(path)
-        val stamp = "${file.length()}|${file.lastModified()}"
-        val key = "$path|$stamp|$targetPx"
-
-        val cached = cache.get(key)
+        val memKey = "$path|$targetPx"
+        val cached = cache.get(memKey)
         if (cached != null) {
             view.scaleType = ImageView.ScaleType.CENTER_CROP
             view.setImageBitmap(cached)
@@ -72,12 +69,14 @@ object ThumbnailLoader {
 
         view.scaleType = ImageView.ScaleType.FIT_CENTER
         view.setImageResource(placeholder(kind))
-        if (failedKeys.get(key) == true) return
+        if (failedKeys.get(memKey) == true) return
 
         val appContext = view.context.applicationContext
         val executor = if (kind == FileKind.VIDEO) videoExecutor else imageExecutor
         val future = executor.submit {
-            val diskFile = diskCacheFile(appContext, key)
+            val file = File(path)
+            val diskKey = "$path|${file.length()}|${file.lastModified()}|$targetPx"
+            val diskFile = diskCacheFile(appContext, diskKey)
             val fromDisk = readFromDisk(diskFile)
             val bitmap = fromDisk ?: runCatching { decode(file, kind, targetPx) }.getOrNull()
                 ?.also { decoded -> writeToDisk(appContext, diskFile, decoded) }
@@ -85,7 +84,7 @@ object ThumbnailLoader {
             handler.post {
                 pendingTasks.remove(view)
                 if (bitmap != null) {
-                    cache.put(key, bitmap)
+                    cache.put(memKey, bitmap)
                     if (view.tag == path) {
                         view.scaleType = ImageView.ScaleType.CENTER_CROP
                         view.alpha = 0f
@@ -93,7 +92,7 @@ object ThumbnailLoader {
                         view.animate().alpha(1f).setDuration(120).start()
                     }
                 } else {
-                    failedKeys.put(key, true)
+                    failedKeys.put(memKey, true)
                 }
             }
         }
@@ -107,6 +106,13 @@ object ThumbnailLoader {
         view.alpha = 1f
         view.tag = null
         view.scaleType = ImageView.ScaleType.FIT_CENTER
+    }
+
+    /** 进入全屏视频播放时调用，取消尚未开始的后台缩略图任务，把磁盘/U 盘带宽让给播放。 */
+    fun cancelAllPending() {
+        val snapshot = pendingTasks.values.toList()
+        pendingTasks.clear()
+        snapshot.forEach { it.cancel(false) }
     }
 
     private fun cancelPending(view: ImageView) {

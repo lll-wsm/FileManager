@@ -1,9 +1,15 @@
 package com.local.filemanager.ui
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Typeface
 import android.util.TypedValue
+import android.webkit.MimeTypeMap
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -41,8 +47,14 @@ class BrowserController(
     private val context: Context = activity
     private val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val provider = LocalFsProvider()
-    private val roots = Storages.list(context)
-    private val rootPaths = roots.map { it.path }.toSet()
+    private var roots = Storages.list(context)
+    private var rootPaths = roots.map { it.path }.toSet()
+    private var mediaReceiverRegistered = false
+    private val mediaReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            refreshStorageRoots()
+        }
+    }
     private val adapter = FileAdapter(::onItemClick, ::onItemLongClick)
     private val worker = Executors.newSingleThreadExecutor()
     /** 目录列举专用线程：慢速外部存储（NTFS U 盘）上 listFiles 可能阻塞数秒。 */
@@ -87,6 +99,7 @@ class BrowserController(
 
     private var currentPath: String = roots.firstOrNull()?.path ?: "/"
     private var showHidden: Boolean = prefs.getBoolean(KEY_SHOW_HIDDEN, false)
+    private var useExternalPlayer: Boolean = prefs.getBoolean(KEY_EXTERNAL_PLAYER, false)
     private var spanCount: Int = prefs.getInt(KEY_COLUMNS, DEFAULT_COLUMNS)
     private var viewMode: ViewMode = runCatching {
         ViewMode.valueOf(prefs.getString(KEY_VIEW_MODE, ViewMode.GRID.name) ?: ViewMode.GRID.name)
@@ -193,6 +206,7 @@ class BrowserController(
         ).forEach { FocusScale.apply(it, 1.06f) }
 
         buildSidebar()
+        registerMediaReceiver()
         updateActions()
         navigateTo(currentPath)
     }
@@ -210,8 +224,44 @@ class BrowserController(
 
     fun release() {
         loadToken++
+        if (mediaReceiverRegistered) {
+            runCatching { context.unregisterReceiver(mediaReceiver) }
+            mediaReceiverRegistered = false
+        }
         worker.shutdownNow()
         loadWorker.shutdownNow()
+    }
+
+    private fun registerMediaReceiver() {
+        if (mediaReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_MEDIA_MOUNTED)
+            addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+            addAction(Intent.ACTION_MEDIA_EJECT)
+            addAction(Intent.ACTION_MEDIA_REMOVED)
+            addDataScheme("file")
+        }
+        ContextCompat.registerReceiver(context, mediaReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        mediaReceiverRegistered = true
+    }
+
+    private fun refreshStorageRoots() {
+        val latest = Storages.list(context)
+        if (latest == roots) return
+        val removedPaths = rootPaths - latest.map { it.path }.toSet()
+        roots = latest
+        rootPaths = latest.map { it.path }.toSet()
+        if (removedPaths.isNotEmpty()) {
+            listings.keys.removeAll { path -> removedPaths.any { path == it || path.startsWith("$it/") } }
+        }
+        buildSidebar()
+        updateSidebarSelection()
+        if (rootFor(currentPath) == null) {
+            val fallback = roots.firstOrNull()?.path ?: "/"
+            backStack.clear()
+            forwardStack.clear()
+            navigateTo(fallback, recordHistory = false)
+        }
     }
 
     /** 分析面板关闭后刷新侧边栏占用条。 */
@@ -221,6 +271,7 @@ class BrowserController(
 
     /** 从解压等会修改文件的页面返回时调用；查看器返回不会走这里，列表保持原样。 */
     fun onResumed() {
+        refreshStorageRoots()
         if (pendingRefresh) {
             pendingRefresh = false
             refresh()
@@ -344,18 +395,30 @@ class BrowserController(
             storageBar.setUsage(0L, 0L)
             return
         }
-        val disk = File(root.path)
-        val total = disk.totalSpace
-        if (total <= 0L) {
-            storageUsage.text = root.label
-            storageBar.setUsage(0L, 0L)
-            return
+        val targetPath = root.path
+        val targetLabel = root.label
+        loadWorker.execute {
+            val disk = File(targetPath)
+            val total = disk.totalSpace
+            val used = if (total > 0L) (total - disk.usableSpace).coerceAtLeast(0L) else 0L
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                val activeRoot = rootFor(currentPath) ?: roots.firstOrNull()
+                if (activeRoot?.path != targetPath) return@runOnUiThread
+                if (total <= 0L) {
+                    storageUsage.text = targetLabel
+                    storageBar.setUsage(0L, 0L)
+                } else {
+                    storageUsage.text = context.getString(
+                        R.string.storage_usage,
+                        formatSize(used),
+                        formatSize(total)
+                    )
+                    // 侧边栏只表达真实的「已用 / 总量」，分类配色留给分析面板。
+                    storageBar.setUsage(used, total)
+                }
+            }
         }
-        val used = (total - disk.usableSpace).coerceAtLeast(0L)
-        storageUsage.text = context.getString(R.string.storage_usage, formatSize(used), formatSize(total))
-
-        // 侧边栏只表达真实的「已用 / 总量」，分类配色留给分析面板。
-        storageBar.setUsage(used, total)
     }
 
     // ---- 导航 ----
@@ -440,29 +503,53 @@ class BrowserController(
         val mode = sortMode
         val hidden = showHidden
         loadWorker.execute {
-            val entries = provider.list(path)
-            val listing = entries?.let {
-                val sorted = sortEntries(it, mode)
-                Listing(
-                    entries = sorted,
-                    items = buildItems(sorted, includeParent, hidden),
-                    sort = mode,
-                    hidden = hidden,
-                    at = System.currentTimeMillis()
-                )
+            val accumulated = ArrayList<FsEntry>()
+            var batchIndex = 0
+            val ok = provider.listBatched(
+                path = path,
+                maxEntries = MAX_ENTRIES,
+                cancelled = { token != loadToken || path != currentPath }
+            ) { batch, isLast ->
+                accumulated.addAll(batch)
+                val sorted = sortEntries(accumulated, mode)
+                val items = buildItems(sorted, includeParent, hidden)
+                val isFirst = batchIndex++ == 0
+                val listing = if (isLast) {
+                    Listing(
+                        entries = sorted,
+                        items = items,
+                        sort = mode,
+                        hidden = hidden,
+                        at = System.currentTimeMillis()
+                    )
+                } else {
+                    null
+                }
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    if (token != loadToken || path != currentPath) return@runOnUiThread
+                    cancelLoadingPlaceholder()
+                    if (listing != null) {
+                        putListing(path, listing)
+                    }
+                    applyListing(
+                        path = path,
+                        items = items,
+                        focusPosition = focusPosition,
+                        preserveCurrent = !isFirst
+                    )
+                }
             }
-            activity.runOnUiThread {
-                if (token != loadToken || path != currentPath) return@runOnUiThread
-                cancelLoadingPlaceholder()
-                if (listing == null) {
+            if (!ok) {
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    if (token != loadToken || path != currentPath) return@runOnUiThread
+                    cancelLoadingPlaceholder()
                     loading = false
                     currentItems = emptyList()
                     adapter.submit(emptyList())
                     showStatus(R.string.read_failed, spinning = false)
-                    return@runOnUiThread
                 }
-                putListing(path, listing)
-                applyListing(path, listing.items, focusPosition, preserveCurrent = false)
             }
         }
     }
@@ -481,7 +568,7 @@ class BrowserController(
 
         currentItems = items
         adapter.selectionMode = selectionMode
-        adapter.submit(items)
+        adapter.submit(items, useDiff = preserveCurrent)
         loading = false
 
         if (items.isEmpty()) {
@@ -519,7 +606,7 @@ class BrowserController(
         val mode = sortMode
         val hidden = showHidden
         loadWorker.execute {
-            val entries = provider.list(path)
+            val entries = provider.listRaw(path)
             val fresh = entries?.let {
                 val sorted = sortEntries(it, mode)
                 Listing(
@@ -820,12 +907,18 @@ class BrowserController(
             return
         }
 
-        val actions = ArrayList<Pair<String, () -> Unit>>(5)
+        val actions = ArrayList<Pair<String, () -> Unit>>(6)
+        val kind = if (item.isDirectory) FileKind.UNSUPPORTED else FileTypes.kindOf(item.title)
+        if (kind == FileKind.VIDEO || kind == FileKind.AUDIO) {
+            actions.add(context.getString(R.string.menu_open_external) to {
+                openWithExternalPlayer(path, kind, fallbackToBuiltin = false)
+            })
+        }
         actions.add(context.getString(R.string.menu_copy) to { setClipboard(listOf(path), cut = false) })
         actions.add(context.getString(R.string.menu_cut) to { setClipboard(listOf(path), cut = true) })
         actions.add(context.getString(R.string.menu_rename) to { showRenameDialog(item, path) })
         actions.add(context.getString(R.string.menu_delete) to { confirmDelete(item, path) })
-        if (FileTypes.kindOf(item.title) == FileKind.ARCHIVE) {
+        if (kind == FileKind.ARCHIVE) {
             actions.add(context.getString(R.string.menu_extract) to { extractArchive(path) })
         }
 
@@ -836,6 +929,10 @@ class BrowserController(
 
     private fun openFile(path: String, name: String) {
         val kind = FileTypes.kindOf(name)
+        if ((kind == FileKind.VIDEO || kind == FileKind.AUDIO) && useExternalPlayer) {
+            openWithExternalPlayer(path, kind, fallbackToBuiltin = true)
+            return
+        }
         if (kind == FileKind.ARCHIVE) {
             // 解压会写入当前目录，返回时需要刷新；查看器不会改文件，返回保持原样
             pendingRefresh = true
@@ -854,6 +951,44 @@ class BrowserController(
             .onFailure {
                 AppToast.show(activity, context.getString(R.string.load_failed))
             }
+    }
+
+    private fun openWithExternalPlayer(
+        path: String,
+        kind: FileKind,
+        fallbackToBuiltin: Boolean
+    ) {
+        val file = File(path)
+        val mime = mediaMimeType(file.name, kind)
+        val launched = runCatching {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(intent)
+        }.isSuccess
+
+        if (!launched) {
+            if (fallbackToBuiltin) {
+                runCatching { ViewerActivity.intent(context, path) }
+                    .onSuccess { context.startActivity(it) }
+                    .onFailure { AppToast.show(activity, context.getString(R.string.load_failed)) }
+            } else {
+                AppToast.show(activity, context.getString(R.string.no_external_player))
+            }
+        }
+    }
+
+    private fun mediaMimeType(name: String, kind: FileKind): String {
+        val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        val resolved = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        if (!resolved.isNullOrBlank()) return resolved
+        return if (kind == FileKind.AUDIO) "audio/*" else "video/*"
     }
 
     // ---- 选择模式 ----
@@ -954,8 +1089,13 @@ class BrowserController(
 
     private fun showMoreOptions() {
         val isGrid = viewMode == ViewMode.GRID
-        val labels = ArrayList<String>(4)
+        val labels = ArrayList<String>(5)
         labels.add(context.getString(if (showHidden) R.string.view_hidden_on else R.string.view_hidden_off))
+        labels.add(
+            context.getString(
+                if (useExternalPlayer) R.string.view_player_external else R.string.view_player_builtin
+            )
+        )
         if (isGrid) {
             labels.add(context.getString(R.string.view_columns, 4))
             labels.add(context.getString(R.string.view_columns, 5))
@@ -967,10 +1107,17 @@ class BrowserController(
                 which == 0 -> {
                     showHidden = !showHidden
                     prefs.edit().putBoolean(KEY_SHOW_HIDDEN, showHidden).apply()
+                    navigateTo(currentPath, recordHistory = false)
                 }
-                isGrid && which in 1..3 -> setColumns(which + 3)
+                which == 1 -> {
+                    useExternalPlayer = !useExternalPlayer
+                    prefs.edit().putBoolean(KEY_EXTERNAL_PLAYER, useExternalPlayer).apply()
+                }
+                isGrid && which in 2..4 -> {
+                    setColumns(which + 2)
+                    navigateTo(currentPath, recordHistory = false)
+                }
             }
-            navigateTo(currentPath, recordHistory = false)
             moreAction.post { moreAction.requestFocus() }
         }
     }
@@ -1166,6 +1313,7 @@ class BrowserController(
     private companion object {
         const val PREFS = "filemanager"
         const val KEY_SHOW_HIDDEN = "show_hidden"
+        const val KEY_EXTERNAL_PLAYER = "use_external_player"
         const val KEY_COLUMNS = "columns"
         const val KEY_VIEW_MODE = "view_mode"
         const val KEY_SORT = "sort_mode"

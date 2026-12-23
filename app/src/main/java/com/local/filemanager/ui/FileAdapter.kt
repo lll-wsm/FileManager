@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.local.filemanager.R
 import com.local.filemanager.fs.FileKind
@@ -40,10 +41,25 @@ class FileAdapter(
 
     private val items = ArrayList<FileItem>()
 
-    fun submit(list: List<FileItem>) {
+    fun submit(list: List<FileItem>, useDiff: Boolean = false) {
+        if (!useDiff || items.isEmpty() || list.isEmpty()) {
+            items.clear()
+            items.addAll(list)
+            notifyDataSetChanged()
+            return
+        }
+        val oldList = ArrayList(items)
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = oldList.size
+            override fun getNewListSize(): Int = list.size
+            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
+                oldList[oldPos].path == list[newPos].path
+            override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean =
+                oldList[oldPos] == list[newPos]
+        })
         items.clear()
         items.addAll(list)
-        notifyDataSetChanged()
+        diff.dispatchUpdatesTo(this)
     }
 
     /** 只刷新一格，用于选择模式下切换勾选，避免整表重绘丢焦点。 */
